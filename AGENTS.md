@@ -17,7 +17,8 @@ private postgres' one-shot containers, qits-2175), `FakeEdgeRouteClient` behind 
 (the three edges' route-table door, qits-2174, qits-2304), `FakePublicEdgeProbe` behind `PublicEdgeProbe` (the
 split check's TLS probe of the public edge, qits-2215), `FakeEgressGrantClient` behind
 `EgressGrantClient` (qits-egress's grant-table door, qits-2523) and `FakeProjectDirectory` behind
-`ProjectDirectory` (qits-projects' project and wrapper reads, qits-2659). **Ten fakes** — the ancestor's stub HTTP server for the topology dissolved
+`ProjectDirectory` (qits-projects' project and wrapper reads, qits-2659) and `FakeHoldIssueDesk`
+behind `HoldIssueDesk` (qits-projects' release request read and issue doors, qits-2803). **Eleven fakes** — the ancestor's stub HTTP server for the topology dissolved
 when the topology became a repository query, and `FakeDeclarationSeed` went with qits-configuration
 (qits-1393).
 
@@ -2524,6 +2525,20 @@ rows written before that.)
     then submits it to the worker; a deployer that stops in between leaves that row `QUEUED`, the
     same gap every manual-door deployment has. A second approve answers 409 (already settled), so
     the remedy is a DEPLOY rerun of the release request, which the approved version lets through.
+  - **A held request files an issue by itself (qits-2803).** `HoldIssues` files an OPEN issue at
+    qits-projects, through `HoldIssueDesk` (`projectshost/HttpHoldIssueDesk`, the `qits` client
+    bearer, `qits:system`). It does this for every held request with no `hold_issue` (V28) that is
+    still `ReleaseTips.isTip`. The issue is titled `Deploy held: <app>@<version> in <tier>`. Its
+    description, at most 280 characters, names the release request, who held it
+    (`deployHoldBy`, read off `GET …/release-requests/{qid}`) and `qits deployments requests
+    approve --request <id>`. It is related to the request's first work item. The issue is
+    resolved with a one-line reason, and `hold_issue_resolved_at` is stamped, once the request is
+    approved, declined, settled otherwise, or no longer the tip ("Superseded by …"). The pass
+    reads only the rows: `queue`, `approve` and `decline` nudge it after they commit, a tick
+    (`qits.deployments.hold-issue-sweep-seconds`, 300) retries while qits-projects is down, and
+    the boot pass covers requests held before V28. A filing whose answer was lost is filed again,
+    a duplicate a person closes. A 404 or 409 on the resolve means the issue is no longer open.
+    `PdHoldIssuesTest` holds all of it, and the pact rows are `Contracts.PROJECTS`.
 - **It is a read surface too** (`PdDeploymentRequestController`, `qits:admin` + `qits:agent` +
   `qits:system` — the last so qits-projects can draw a release's deploy phase without forwarding a
   person's session headers; see *Addressing and auth* — with every read

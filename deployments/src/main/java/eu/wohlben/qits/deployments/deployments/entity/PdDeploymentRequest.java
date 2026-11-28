@@ -144,6 +144,17 @@ public class PdDeploymentRequest extends PanacheEntityBase implements CausedRow 
   public Instant declinedAt;
 
   /**
+   * The qualified id of the issue this component filed at qits-projects for a held request
+   * (qits-2803, V28), or null: none filed (yet). See {@code HoldIssues}.
+   */
+  @Column(name = "hold_issue", columnDefinition = "text")
+  public String holdIssue;
+
+  /** When this component resolved {@link #holdIssue}, or null while it is open. */
+  @Column(name = "hold_issue_resolved_at")
+  public Instant holdIssueResolvedAt;
+
+  /**
    * The variant this request deploys ({@code private} for {@code qits-edge-private}), or null for
    * the main application of the release (qits-1976). One release of a repository with {@code
    * variants:} writes rows for several applications under one {@code (repoId, version)}; this is

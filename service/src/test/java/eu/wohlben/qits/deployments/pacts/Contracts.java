@@ -23,7 +23,10 @@ import eu.wohlben.qits.deployments.githost.GitHostSpecSource;
 import eu.wohlben.qits.deployments.githost.IdpGitHostBearer;
 import eu.wohlben.qits.deployments.idphost.HttpIdpClientProvisioner;
 import eu.wohlben.qits.deployments.idphost.IdpStub;
+import com.fasterxml.jackson.databind.JsonNode;
+import eu.wohlben.qits.deployments.projectshost.HttpHoldIssueDesk;
 import eu.wohlben.qits.deployments.projectshost.HttpProjectDirectory;
+import eu.wohlben.qits.deployments.deployments.control.HoldIssueDesk;
 import eu.wohlben.qits.deployments.projectshost.ProjectDirectories;
 import eu.wohlben.qits.pact.consumer.ConsumerPact;
 import eu.wohlben.qits.pact.consumer.GoldenInteraction;
@@ -566,6 +569,18 @@ public final class Contracts {
   static final String A_PROJECT_WITH_ONE_REPOSITORY = "a project with one repository";
   static final String A_REPOSITORY = "a repository exists";
 
+  static final String A_RELEASED_REQUEST_HELD_FOR_A_TICKET =
+      "a released request whose deploy is held for a ticket";
+  static final String A_PROJECT_WITH_AN_OPEN_ISSUE = "a project with an open issue";
+
+  /**
+   * The held deploy's issue (qits-2803): {@code HoldIssues}' pass, nudged when a held request is
+   * written, approved or declined, reads the release request, files the issue and resolves it.
+   */
+  private static GoldenInteraction holdIssueRow(String state, String operationId) {
+    return GoldenInteraction.of(Trigger.schedule("the held deploy issue pass"), state, operationId);
+  }
+
   /** Each reconcile tick lists the projects and their wrappers, at most every project poll. */
   private static GoldenInteraction projectsRow(String state, String operationId) {
     return GoldenInteraction.of(
@@ -625,7 +640,51 @@ public final class Contracts {
                           .path("name")
                           .asText(),
                       ProjectDirectories.at(url + "/projects/api")
-                          .repositoryName(recorded.params().get("repositoryId")))));
+                          .repositoryName(recorded.params().get("repositoryId")))),
+          // Who held the released request, and the first work item it carries.
+          Check.of(
+              HttpHoldIssueDesk.class,
+              "releaseRequest",
+              holdIssueRow(A_RELEASED_REQUEST_HELD_FOR_A_TICKET, "getReleaseRequest")
+                  .consumes("request.deployHoldBy", "request.items[].workItem.qualifiedId")
+                  .anyLength("request.items"),
+              (url, recorded) -> {
+                HoldIssueDesk.Held held =
+                    ProjectDirectories.holdIssuesAt(url + "/projects/api")
+                        .releaseRequest(
+                            recorded.params().get("repositoryId"),
+                            recorded.params().get("requestQualifiedId"))
+                        .orElseThrow(() -> new AssertionError("the request is read"));
+                assertNotNull(held.holder(), "deployHoldBy");
+                assertEquals(recorded.params().get("qualifiedId"), held.workItem());
+              }),
+          // The issue, filed as qits:system and related to that work item.
+          Check.of(
+              HttpHoldIssueDesk.class,
+              "open",
+              holdIssueRow(A_RELEASED_REQUEST_HELD_FOR_A_TICKET, "createWork")
+                  .consumes("qualifiedId"),
+              (url, recorded) -> {
+                JsonNode body = recorded.body();
+                String issue =
+                    ProjectDirectories.holdIssuesAt(url + "/projects/api")
+                        .open(
+                            recorded.params().get("projectId"),
+                            body.path("title").asText(),
+                            body.path("description").asText(),
+                            recorded.params().get("qualifiedId"));
+                assertNotNull(issue, "qualifiedId");
+              }),
+          // Its one-line resolve once the deploy went ahead or will not.
+          Check.of(
+              HttpHoldIssueDesk.class,
+              "resolve",
+              holdIssueRow(A_PROJECT_WITH_AN_OPEN_ISSUE, "setWorkStatus").consumes("status"),
+              (url, recorded) ->
+                  ProjectDirectories.holdIssuesAt(url + "/projects/api")
+                      .resolve(
+                          recorded.params().get("qualifiedId"),
+                          recorded.body().path("reason").asText())));
 
   /** Every contract this repository holds. */
   public static List<Contract> all() {

@@ -20,4 +20,14 @@ public final class ProjectDirectories {
     directory.bearer = () -> Optional.of(BEARER);
     return directory;
   }
+
+  /** {@link HttpHoldIssueDesk} the same way (qits-2803). */
+  public static HttpHoldIssueDesk holdIssuesAt(String url) {
+    HttpHoldIssueDesk desk = new HttpHoldIssueDesk();
+    desk.url = url;
+    desk.timeoutSeconds = 5;
+    desk.clients = QitsHttpClients.of(OpenTelemetry.noop(), null);
+    desk.bearer = () -> Optional.of(BEARER);
+    return desk;
+  }
 }

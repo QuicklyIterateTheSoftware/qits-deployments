@@ -254,6 +254,9 @@ public class DeployService implements ReleaseAnnouncements {
   /** The tip check the approval of a held request asks (qits-2268) — see {@link #approve}. */
   @Inject ReleaseTips tips;
 
+  /** Files and resolves the issue of a held deploy (qits-2803): nudged after each of its causes. */
+  @Inject HoldIssues holdIssues;
+
   /**
    * Where this component's own events leave it ({@link DeployAnnouncer}). An {@code Instance}
    * because zero implementations is a supported configuration: a build without the bus deploys
@@ -3365,6 +3368,10 @@ public class DeployService implements ReleaseAnnouncements {
     for (Queued row : rows) {
       announceQueued(row, release);
     }
+    if (release.hold().requested() || !rows.isEmpty()) {
+      // A held request needs its issue, and a newer version queued overtakes an older held one.
+      holdIssues.nudge();
+    }
     return rows;
   }
 
@@ -5918,6 +5925,7 @@ public class DeployService implements ReleaseAnnouncements {
             .call(() -> withDeployments(List.of(requests.findById(id))).get(0));
     worker.submit(
         () -> executeQueued(row, approval.release().version(), approval.release().commitSha()));
+    holdIssues.nudge();
     return approved;
   }
 
@@ -6026,6 +6034,7 @@ public class DeployService implements ReleaseAnnouncements {
           row.event().deploymentRequestId(),
           announcer -> announcer.onDeclined(row.event(), row.cause()));
     }
+    holdIssues.nudge();
     return QuarkusTransaction.requiringNew()
         .call(() -> withDeployments(List.of(requests.findById(id))).get(0));
   }

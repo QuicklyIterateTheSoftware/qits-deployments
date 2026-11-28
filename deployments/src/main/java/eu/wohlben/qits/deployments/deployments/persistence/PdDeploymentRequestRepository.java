@@ -1,6 +1,7 @@
 package eu.wohlben.qits.deployments.deployments.persistence;
 
 import eu.wohlben.qits.deployments.deployments.entity.PdDeploymentRequest;
+import eu.wohlben.qits.deployments.deployments.entity.PdQualityGate;
 import eu.wohlben.qits.deployments.deployments.entity.PdDeploymentStatus;
 import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -217,5 +218,21 @@ public class PdDeploymentRequestRepository
     return find("releaseRequestQualifiedId = ?1 order by seq", releaseRequestQualifiedId)
         .withLock(LockModeType.PESSIMISTIC_WRITE)
         .list();
+  }
+
+  /**
+   * Every request still held for a person (qits-2803): asked to hold, its gate unanswered, and no
+   * issue filed for it yet — what {@code HoldIssues} files an issue for. Oldest first.
+   */
+  public List<PdDeploymentRequest> listHeldWithoutIssue() {
+    return list(
+        "deployHold = true and gateSettledAt is null and qualityGate <> ?1 and holdIssue is null"
+            + " order by seq",
+        PdQualityGate.MET);
+  }
+
+  /** Every request whose hold issue this component filed and has not resolved yet (qits-2803). */
+  public List<PdDeploymentRequest> listWithOpenHoldIssue() {
+    return list("holdIssue is not null and holdIssueResolvedAt is null order by seq");
   }
 }
