@@ -114,16 +114,16 @@
         <qits.artifacts-golden-masters.version>2026.1124.154841</qits.artifacts-golden-masters.version>
         <qits.edge-golden-masters.version>2026.1115.212737</qits.edge-golden-masters.version>
         <qits.egress-golden-masters.version>2026.1126.60653</qits.egress-golden-masters.version>
-        <qits.projects-golden-masters.version>2026.1127.210621</qits.projects-golden-masters.version>
+        <qits.projects-golden-masters.version>2026.1128.140334</qits.projects-golden-masters.version>
         <!-- THE CONSUMER PACTS ConsumerPactVerificationTest verifies (qits-1149): one jar per consumer
              that commits `pacts/<consumer>_qits-deployments-service.json`, test scope. Exact pins;
              qits-maintenance bumps each when its consumer releases a changed pact. -->
         <qits.artifacts-service-pacts-qits-deployments-service.version>2026.1018.153037</qits.artifacts-service-pacts-qits-deployments-service.version>
-        <qits.maintenance-service-pacts-qits-deployments-service.version>2026.1018.165353</qits.maintenance-service-pacts-qits-deployments-service.version>
+        <qits.maintenance-service-pacts-qits-deployments-service.version>2026.1128.191745</qits.maintenance-service-pacts-qits-deployments-service.version>
         <qits.bootstrap-cli-pacts-qits-deployments-service.version>2026.1019.84610</qits.bootstrap-cli-pacts-qits-deployments-service.version>
         <qits.orchestrator-service-pacts-qits-deployments-service.version>2026.1018.172917</qits.orchestrator-service-pacts-qits-deployments-service.version>
         <qits.projects-service-pacts-qits-deployments-service.version>2026.1117.95124</qits.projects-service-pacts-qits-deployments-service.version>
-        <qits.platform-access-monorepo-pacts-qits-deployments-service.version>2026.1126.72028</qits.platform-access-monorepo-pacts-qits-deployments-service.version>
+        <qits.platform-access-monorepo-pacts-qits-deployments-service.version>2026.1128.185547</qits.platform-access-monorepo-pacts-qits-deployments-service.version>
         <!-- qits-landing-app's Deployments › Requests page (ticket qits-2315):
              `pacts/qits-landing-app_qits-deployments-service.json`. -->
         <qits.landing-app-pacts-qits-deployments-service.version>2026.1123.90130</qits.landing-app-pacts-qits-deployments-service.version>
