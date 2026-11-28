@@ -331,6 +331,14 @@ final class DatabaseScripts {
         + " | tail -n 1)\"\n";
   }
 
+  /**
+   * {@link #space} for a streamed move (qits-2808): the target's data directory alone, since a
+   * stream writes no dump anywhere — the same {@value #DATA_DF_MARKER} lines, no volume line.
+   */
+  static String spaceData() {
+    return "set -eu\n" + psqlStep(ADMIN_DATABASE, SPACE_SQL, null);
+  }
+
   /** {@link #space}'s psql half. */
   private static final String SPACE_SQL =
       "SHOW data_directory \\gset\n"
@@ -492,7 +500,26 @@ final class DatabaseScripts {
     String db = id(database);
     String r = id(role);
     String manifest = DatabaseContainers.MOUNT + "/target.counts";
-    String sql =
+    String sql = targetSql(db, r, dropLeftover, mark == null ? null : commentSql(database, mark));
+    return "set -eu\n"
+        + psqlStep(ADMIN_DATABASE, sql, null)
+        + "pg_restore -d "
+        + db
+        + " --no-owner --no-privileges --role="
+        + r
+        + " --exit-on-error "
+        + DUMP
+        + "\n"
+        + psqlStep(db, COUNTS, manifest)
+        + printManifest(manifest);
+  }
+
+  /**
+   * The target role (with {@value #ROLE_PASSWORD}) and the target database owned by it, closed to
+   * {@code public} — what {@link #ingest} and {@link #stream} both make before their restore.
+   */
+  private static String targetSql(String db, String r, boolean dropLeftover, String comment) {
+    return
         "\\getenv role_password "
             + ROLE_PASSWORD
             + "\n"
@@ -514,21 +541,74 @@ final class DatabaseScripts {
             + " OWNER "
             + r
             + ";\n"
-            + (mark == null ? "" : commentSql(database, mark) + "\n")
+            + (comment == null ? "" : comment + "\n")
             + "REVOKE ALL ON DATABASE "
             + db
             + " FROM public;";
+  }
+
+  /** The variable a streamed move's container finds the SOURCE server's address in (qits-2808). */
+  static final String SOURCE_HOST = "QITS_SOURCE_HOST";
+
+  /** The variable a streamed move's container finds the TARGET server's address in. */
+  static final String TARGET_HOST = "QITS_TARGET_HOST";
+
+  /** The markers a streamed move prints the SOURCE's manifest between; the target's are the usual. */
+  static final String SOURCE_MANIFEST_BEGIN = "qits-source-manifest-begin";
+
+  static final String SOURCE_MANIFEST_END = "qits-source-manifest-end";
+
+  /** What a streamed move prints, on stderr, when its {@code pg_dump} did not end with 0. */
+  static final String DUMP_FAILED = "qits-stream: pg_dump failed with status ";
+
+  /**
+   * The streamed move (qits-2808): {@link #extract} and {@link #ingest} in ONE container that is on
+   * both servers' networks, with {@code pg_dump -Fc} piped straight into {@code pg_restore} and no
+   * dump anywhere on disk.
+   *
+   * <ol>
+   *   <li>The source's manifest, from {@value #SOURCE_HOST} — the source is fenced and its service
+   *       drained, so nothing changes it between this count and the dump.
+   *   <li>The target role and database on {@value #TARGET_HOST}, exactly as {@link #ingest} makes
+   *       them.
+   *   <li>{@code pg_dump -Fc} from the source into {@code pg_restore --exit-on-error} on the target.
+   *       {@code sh} has no {@code pipefail}, so the dump's own status is written to a file and
+   *       checked after the pipe: a failed restore fails the pipe under {@code set -e}, a failed or
+   *       cut-off dump fails the script with {@value #DUMP_FAILED}. Either is a nonzero exit, which
+   *       the move reads as a failed ingest and ABORTS on.
+   *   <li>The target's manifest, from {@value #TARGET_HOST}.
+   * </ol>
+   *
+   * The two manifests are printed between their own markers ({@link #SOURCE_MANIFEST_BEGIN} and the
+   * usual {@link #MANIFEST_BEGIN}), and only on success. The admin's password is {@code PGPASSWORD},
+   * the same on both servers; the role's is {@value #ROLE_PASSWORD}. Neither is in the script.
+   */
+  static String stream(String sourceDatabase, String targetDatabase, String role, boolean dropLeftover) {
+    String source = id(sourceDatabase);
+    String target = id(targetDatabase);
+    String r = id(role);
+    String status = "/tmp/qits-dump.status";
+    String sourceManifest = "/tmp/source.counts";
+    String targetManifest = "/tmp/target.counts";
     return "set -eu\n"
-        + psqlStep(ADMIN_DATABASE, sql, null)
-        + "pg_restore -d "
-        + db
-        + " --no-owner --no-privileges --role="
-        + r
-        + " --exit-on-error "
-        + DUMP
-        + "\n"
-        + psqlStep(db, COUNTS, manifest)
-        + printManifest(manifest);
+        + "export PGHOST=\"$" + SOURCE_HOST + "\"\n"
+        + psqlStep(source, COUNTS, sourceManifest)
+        + "export PGHOST=\"$" + TARGET_HOST + "\"\n"
+        + psqlStep(ADMIN_DATABASE, targetSql(target, r, dropLeftover, null), null)
+        + "rm -f " + status + "\n"
+        + "{ PGHOST=\"$" + SOURCE_HOST + "\" pg_dump -d " + source + " -Fc"
+        + " && echo 0 > " + status + " || echo $? > " + status + "; }"
+        + " | pg_restore -d " + target + " --no-owner --no-privileges --role=" + r + " --exit-on-error\n"
+        + "dump_status=\"$(cat " + status + " 2>/dev/null || echo missing)\"\n"
+        + "if [ \"$dump_status\" != 0 ]; then echo \"" + DUMP_FAILED + "$dump_status\" >&2; exit 3; fi\n"
+        + psqlStep(target, COUNTS, targetManifest)
+        + "echo " + SOURCE_MANIFEST_BEGIN + "\ncat " + sourceManifest + "\necho " + SOURCE_MANIFEST_END + "\n"
+        + printManifest(targetManifest);
+  }
+
+  /** The SOURCE's manifest a {@link #stream} printed, or null — {@link #manifest}'s rules. */
+  static Map<String, Long> sourceManifest(String output) {
+    return manifest(output, SOURCE_MANIFEST_BEGIN, SOURCE_MANIFEST_END);
   }
 
   /**
@@ -830,16 +910,20 @@ final class DatabaseScripts {
    * Null when the markers are missing — a script that never reached its last step.
    */
   static Map<String, Long> manifest(String output) {
+    return manifest(output, MANIFEST_BEGIN, MANIFEST_END);
+  }
+
+  private static Map<String, Long> manifest(String output, String begin, String end) {
     Map<String, Long> counts = new TreeMap<>();
     boolean inside = false;
     boolean closed = false;
     for (String line : lines(output)) {
-      if (line.equals(MANIFEST_BEGIN)) {
+      if (line.equals(begin)) {
         inside = true;
         counts.clear();
         continue;
       }
-      if (line.equals(MANIFEST_END)) {
+      if (line.equals(end)) {
         closed = inside;
         inside = false;
         continue;

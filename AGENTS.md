@@ -1567,11 +1567,21 @@ provisions the first declared database, where the claim transfer it commits with
    left (`DatabaseContainers.drained`), the source FENCED by privilege — `REVOKE CONNECT` from its
    role and `PUBLIC` — and its backends terminated. Never `ALLOW_CONNECTIONS false` before the dump:
    that flag shuts out superusers too, and `pg_dump` connects as one (`DatabaseScriptsPostgresTest`);
-2. **extract** — a container on the SOURCE server's network only, volume `qits-dbmove-<id>`:
-   `pg_dump -Fc` plus an exact `count(*)` of every table into a manifest;
-3. **ingest** — a container on the TARGET server's network only, same volume: the role with the
-   claim's stored password, the database owned by it, `pg_restore --no-owner --no-privileges
-   --role=<role>`, the same manifest;
+2. **extract** and 3. **ingest**, STREAMED (qits-2808, the shipped default,
+   `qits.deployments.database-move.stream=true`) — ONE transient container, purpose `stream`, that
+   joins BOTH postgres networks for the move alone (`DatabaseContainers.runMoveStream`: `docker
+   create` on the source's network, `docker network connect` to the target's, then `start`). Its
+   script (`DatabaseScripts.stream`) counts every table on the source into a manifest, makes the
+   target role (the claim's stored password) and database, pipes `pg_dump -Fc` straight into
+   `pg_restore --no-owner --no-privileges --role=<role> --exit-on-error`, and counts the target.
+   `sh` has no `pipefail`, so the dump's own status goes to a file and a nonzero one fails the
+   script (`qits-stream: pg_dump failed with status …`, exit 3); a failed restore fails the pipe
+   under `set -e`. No volume, no dump on disk. The row is `INGESTING` for the whole run, so ANY
+   failure — dump, restore, broken pipe, deadline (`2 × timeout`), abort — is a failed ingest and
+   aborts as one. With `stream=false` it is the volume copy of qits-2175 instead: an **extract**
+   container on the SOURCE network only, volume `qits-dbmove-<id>`, `pg_dump -Fc` plus the manifest,
+   then an **ingest** container on the TARGET network only, same volume, the role, the database,
+   `pg_restore`, the same manifest;
 4. **compare** — same tables, same counts, or ABORT: target dropped (and its role, when no claim on
    that server uses it), source re-opened (`GRANT CONNECT` to its role), volume removed, the service scaled back to the replicas it
    had, the deployment `FAILED` naming the first differing table;
@@ -1616,13 +1626,22 @@ server is TAKEN OVER in the rename one-shot (each copy opened, `REASSIGN OWNED`/
 it, owned by the admin and closed again — names, `drop_after` and the sweep unchanged — then `DROP
 ROLE`); any other existing role refuses the move naming the role and what it owns.
 
-Every container joins exactly ONE network (`ContainerSpec.network`, never `extraNetworks`), so a
-cross-server move is two containers sharing a volume. The moves of one deployment are one BATCH:
+**Every container joins exactly one network, except a database move's transient container, which
+joins both postgres networks for the duration of the move** (the owner's ruling of 2026-11-28: the
+qits-2174 rule holds for services and everything else; a short-lived move container is the one
+exception). The exception is one seam method, `DatabaseContainers.runMoveStream`, and it refuses any
+shot that is not a move's `stream` step (no move id, another purpose, a volume, the same network
+twice) — it is not a general "second network" option, and nothing else may use it. The volume copy
+(`stream=false`) keeps one network per container and shares a volume instead. The moves of one deployment are one BATCH:
 stopped once, all copied and verified, then all switched — or all aborted. **Refused before anything
 stops**: a target another claim holds, a target that already exists
 on the target server and is not an earlier ABORTED attempt of the same move — and **a batch whose
 copies do not fit** (qits-2243, after a dump and restore of a 19 GB database onto 42 GB free filled
-the node's disk and took its postgres down). **The check applies to copies between the servers
+the node's disk and took its postgres down). **A streamed move counts ONE copy** (qits-2808): only the restored database, `space-factor` ×
+size in the target's data directory, plus `space-reserve`; no volume is created or measured (the
+`space` one-shot runs `DatabaseScripts.spaceData`, no `/move`), and `volume_free_bytes` stays null.
+That is what lets qits-artifacts (31 GB on disk) move private on a host with ~40 GB free where the
+volume copy needed ~73 GB. **The check applies to copies between the servers
 only**: a rename in place writes nothing, so it is not measured, creates no volume early and records
 null readings, and a mixed batch measures only its copies. `MoveSpace` decides on what is measured
 first: the volume

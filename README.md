@@ -401,6 +401,21 @@ would be a bridge between them, so:
   inspect qits-platform --format '{{len .Containers}}'` answers 0. No other network is ever removed
   this way.
 
+**Every container joins exactly one network, except a database move's transient container, which
+joins both postgres networks for the duration of the move** (qits-2808, the owner's ruling of
+2026-11-28). An `exposure:` change moves the application's postgres claim between `qits-oci-postgresql`
+and `qits-oci-postgresql-private` (qits-2175). That move is STREAMED by default: one short-lived
+container (`qits-dbmove-stream-<hex>`, created on the source's network, connected to the target's,
+then started, removed when it ends) runs `pg_dump -Fc | pg_restore`, with no volume and no dump on
+disk, so the space check counts one copy — `space-factor` × size in the target's data directory,
+plus `space-reserve`. Per-table counts are still compared before the switch, and a failed dump, a
+failed restore or a broken pipe aborts the move: the target dropped, the source re-opened, the
+service scaled back up. `qits.deployments.database-move.stream=false`
+(`QITS_PLATFORM_DEPLOYMENTS_DATABASE_MOVE_STREAM`) falls back to the older volume copy: two
+containers, one per network, sharing the volume `qits-dbmove-<id>`, and two copies counted. Two
+names on the same server stay a rename in place. No service, and no other container, ever joins
+both networks.
+
 **The placement is written on the service as labels**, beside the bookkeeping ones and on the
 SERVICE only (`--label` on create, `--label-add` on update, never `--container-label`), so writing
 one never restarts a task. They are the one source the route tables and the network check read:
