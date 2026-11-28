@@ -1,9 +1,11 @@
 package eu.wohlben.qits.deployments.edgehost;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import eu.wohlben.qits.deployments.deployments.control.SplitCheck;
 import java.io.IOException;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -21,10 +23,29 @@ class TlsPublicEdgeProbeTest {
         "GET /stt/q/health/ready HTTP/1.1\r\n"
             + "Host: stt.qits.example.org\r\n"
             + "Authorization: Bearer tok\r\n"
+            + "User-Agent: qits-deployments-split-check\r\n"
             + "Accept: */*\r\n"
             + "Connection: close\r\n"
             + "\r\n",
         TlsPublicEdgeProbe.request("stt.qits.example.org", "/stt/q/health/ready", "tok"));
+  }
+
+  @Test
+  void theProbeNamesItselfAsTheSplitCheck() {
+    // qits-2799: the public edge logs the user agent on every 421; this is what it must read.
+    assertTrue(
+        TlsPublicEdgeProbe.request("mirror.qits.example.org", "/mirror/q/health/ready", "tok")
+            .contains("\r\nUser-Agent: qits-deployments-split-check\r\n"));
+  }
+
+  @Test
+  void onlyARefusalPassesTheLabelChangesNoVerdict() {
+    // qits-2799 only labels the probe: 404 and 421 still pass, everything else still fails.
+    assertTrue(SplitCheck.notServed(404));
+    assertTrue(SplitCheck.notServed(421));
+    for (int status : new int[] {200, 204, 301, 302, 401, 403, 500, 502, 503}) {
+      assertFalse(SplitCheck.notServed(status), String.valueOf(status));
+    }
   }
 
   @Test

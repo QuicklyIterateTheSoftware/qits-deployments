@@ -47,6 +47,13 @@ public class TlsPublicEdgeProbe implements PublicEdgeProbe {
 
   static final int HTTPS_PORT = 443;
 
+  /**
+   * What the probe calls itself (qits-2799). The public edge's {@code answered 421} line names the
+   * user agent, and before this it read {@code -}: a sweep of the split check looked like the
+   * deployer health-probing private apps by their public names. This says which request it is.
+   */
+  static final String USER_AGENT = "qits-deployments-split-check";
+
   /** The longest status line read; anything longer is not HTTP. */
   static final int STATUS_LINE_MAX = 512;
 
@@ -112,6 +119,9 @@ public class TlsPublicEdgeProbe implements PublicEdgeProbe {
         + "\r\n"
         + "Authorization: Bearer "
         + token
+        + "\r\n"
+        + "User-Agent: "
+        + USER_AGENT
         + "\r\n"
         + "Accept: */*\r\n"
         + "Connection: close\r\n"
