@@ -83,6 +83,48 @@ class MoveSpaceTest {
     assertTrue(both.contains("this batch's 2 dumps and 2 copies (2 moves) need 49.0 GiB"), both);
   }
 
+  private static MoveSpace.Move streamed(long size, DatabaseScripts.Filesystem data) {
+    return new MoveSpace.Move(
+        "public/qits_art", "private/qits_art", MoveSpace.Measured.streamed(size, data));
+  }
+
+  @Test
+  void aStreamedMoveCountsOnlyTheRestoredCopyAndTheReserve() {
+    // qits-2808, the platform host: qits-artifacts at 31 GiB, 21 GiB free on the one disk. Two
+    // copies needed 73.2 GiB; one needs 1.1 × 31 + 5 = 39.1 GiB.
+    assertEquals(
+        "refusing to move public/qits_art to private/qits_art: it is 31.0 GiB, and the target's data"
+            + " directory filesystem has 21.0 GiB free where the copy needs 39.1 GiB"
+            + " (qits.deployments.database-move.space-factor 1.1, space-reserve 5 GiB); free space"
+            + " first",
+        MoveSpace.refusal(List.of(streamed(31 * GIB, disk("/dev/sda1", 21 * GIB))), 1.1, RESERVE));
+    long need = MoveSpace.copyBytes(31 * GIB, 1.1) + RESERVE;
+    assertNull(MoveSpace.refusal(List.of(streamed(31 * GIB, disk("/dev/sda1", need))), 1.1, RESERVE));
+    assertTrue(
+        MoveSpace.refusal(List.of(streamed(31 * GIB, disk("/dev/sda1", need - 1))), 1.1, RESERVE) != null);
+  }
+
+  @Test
+  void streamedMovesOfABatchSumTheirCopiesAndNoDump() {
+    DatabaseScripts.Filesystem shared = disk("/dev/sda1", 40 * GIB);
+    String both =
+        MoveSpace.refusal(
+            List.of(
+                streamed(10 * GIB, shared),
+                new MoveSpace.Move("public/qits_c", "private/qits_c", MoveSpace.Measured.streamed(10 * GIB, shared))),
+            1.1,
+            RESERVE);
+    // 2 × 11 GiB + 5 GiB = 27 GiB fits in 40: a volume copy's 49 GiB would not have.
+    assertNull(both);
+  }
+
+  @Test
+  void aStreamedMoveDescribesOneCopy() {
+    assertEquals(
+        "31.0 GiB, streamed with no dump; the target's data directory has 40.0 GiB free and needs 39.1 GiB",
+        MoveSpace.describe(MoveSpace.Measured.streamed(31 * GIB, disk("/dev/sda1", 40 * GIB)), 1.1, RESERVE));
+  }
+
   @Test
   void theReserveReadsAsASize() {
     assertEquals(5 * GIB, MoveSpace.parseSize("5G"));

@@ -49,9 +49,11 @@ public class FakeDatabaseContainers implements DatabaseContainers {
   private final Map<String, Function<OneShot, Outcome>> scripted = new ConcurrentHashMap<>();
   private final Map<String, Runnable> onKill = new ConcurrentHashMap<>();
   private final Map<String, Map<String, String>> labelled = new ConcurrentHashMap<>();
+  private final List<String> streamTargets = Collections.synchronizedList(new ArrayList<>());
   private volatile Drain drain = Drain.DRAINED;
 
   public void reset() {
+    streamTargets.clear();
     shots.clear();
     created.clear();
     removed.clear();
@@ -91,6 +93,17 @@ public class FakeDatabaseContainers implements DatabaseContainers {
             + df(dataDevice, dataTotal, dataFree, "/var/lib/postgresql/data")
             + DatabaseScripts.VOLUME_DF_MARKER
             + df(volumeDevice, volumeTotal, volumeFree, DatabaseContainers.MOUNT),
+        false);
+  }
+
+  /** What a streamed move's {@code space} prints (qits-2808): the data directory alone, no volume. */
+  public static Outcome dataOnly(String device, long total, long free) {
+    return new Outcome(
+        0,
+        DatabaseScripts.DATA_DF_MARKER
+            + "Filesystem     1024-blocks      Used Available Capacity Mounted on\n"
+            + DatabaseScripts.DATA_DF_MARKER
+            + df(device, total, free, "/var/lib/postgresql/data"),
         false);
   }
 
@@ -154,7 +167,9 @@ public class FakeDatabaseContainers implements DatabaseContainers {
               ? noRole()
               : new Outcome(0, DatabaseScripts.EXISTS_MARKER + "f\n", false);
       case "size" -> sized(DEFAULT_SIZE);
-      case "space" -> oneFilesystem(DEFAULT_FREE);
+      case "space" -> shot.script().contains(DatabaseScripts.VOLUME_DF_MARKER)
+          ? oneFilesystem(DEFAULT_FREE)
+          : dataOnly("/dev/sda1", 150 * GIB, DEFAULT_FREE);
       case "extract", "ingest" -> printing(MANIFEST);
       default -> new Outcome(0, "", false);
     };
@@ -188,6 +203,55 @@ public class FakeDatabaseContainers implements DatabaseContainers {
   /** What {@link DatabaseScripts#describe} prints for one database that exists with {@code mark}. */
   public static Outcome described(String database, String mark) {
     return new Outcome(0, DatabaseScripts.DESCRIBE_MARKER + database + "=true=" + mark + "\n", false);
+  }
+
+  /**
+   * A streamed move (qits-2808): recorded with the other shots, its second network beside it, and
+   * held to the seam's own rule — a shot the real adapter would refuse fails here too. By default it
+   * prints both manifests, the same on each side ({@link #streamed}).
+   */
+  @Override
+  public Outcome runMoveStream(OneShot shot, String targetNetwork, Duration timeout) {
+    shots.add(shot);
+    streamTargets.add(targetNetwork);
+    String refusal = DatabaseContainers.streamRefusal(shot, targetNetwork);
+    if (refusal != null) {
+      return new Outcome(-1, "refused the container: " + refusal, false);
+    }
+    Function<OneShot, Outcome> answer = scripted.get(shot.purpose());
+    return answer != null ? answer.apply(shot) : streamed(MANIFEST, MANIFEST);
+  }
+
+  /** The second network each streamed move joined, in order. */
+  public List<String> streamTargets() {
+    return List.copyOf(streamTargets);
+  }
+
+  /** What a streamed move prints: the source's manifest, then the target's, each between its markers. */
+  public static Outcome streamed(String source, String target) {
+    return new Outcome(
+        0,
+        DatabaseScripts.SOURCE_MANIFEST_BEGIN
+            + "\n"
+            + source
+            + "\n"
+            + DatabaseScripts.SOURCE_MANIFEST_END
+            + "\n"
+            + printing(target).output(),
+        false);
+  }
+
+  /**
+   * What a stream whose pipe broke prints (qits-2808): the restore cut off mid-archive, the dump's
+   * status after it, and no manifest — the script's exit 3.
+   */
+  public static Outcome brokenStream() {
+    return new Outcome(
+        3,
+        "pg_restore: error: could not read from input file: end of file\n"
+            + DatabaseScripts.DUMP_FAILED
+            + "141\n",
+        false);
   }
 
   @Override

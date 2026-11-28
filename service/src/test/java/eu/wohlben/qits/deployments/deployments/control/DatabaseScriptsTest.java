@@ -36,6 +36,44 @@ class DatabaseScriptsTest {
   }
 
   @Test
+  void theStreamPipesTheDumpIntoTheRestoreAndChecksTheDumpsOwnStatus() {
+    String stream = DatabaseScripts.stream("qits_src", "qits_dst", "qits_dst", true);
+    // The source counted first, on the source; the target made, on the target.
+    assertTrue(stream.indexOf("export PGHOST=\"$QITS_SOURCE_HOST\"") < stream.indexOf("-d qits_src <<'QITS_SQL'"), stream);
+    assertTrue(stream.contains("DROP DATABASE IF EXISTS qits_dst WITH (FORCE);"), stream);
+    assertTrue(stream.contains("CREATE DATABASE qits_dst OWNER qits_dst;"), stream);
+    // One pipe, no file: pg_dump to stdout, pg_restore from stdin.
+    assertTrue(
+        stream.contains(
+            "{ PGHOST=\"$QITS_SOURCE_HOST\" pg_dump -d qits_src -Fc && echo 0 > /tmp/qits-dump.status"
+                + " || echo $? > /tmp/qits-dump.status; } | pg_restore -d qits_dst --no-owner"
+                + " --no-privileges --role=qits_dst --exit-on-error\n"),
+        stream);
+    assertFalse(stream.contains(DatabaseScripts.DUMP), "no dump file");
+    assertFalse(stream.contains(DatabaseContainers.MOUNT), "no volume");
+    // sh has no pipefail: a dump that failed fails the script after the pipe.
+    assertTrue(stream.contains("exit 3"), stream);
+    assertTrue(stream.contains("QITS_ROLE_PASSWORD"), stream);
+    assertFalse(DatabaseScripts.stream("qits_src", "qits_dst", "qits_dst", false).contains("DROP DATABASE"));
+    assertThrows(RuntimeException.class, () -> DatabaseScripts.stream("qits_x; y", "qits_d", "qits_d", false));
+
+    String output =
+        "qits-source-manifest-begin\npublic.a=3\nqits-source-manifest-end\n"
+            + "qits-manifest-begin\npublic.a=2\nqits-manifest-end\n";
+    assertEquals(Map.of("public.a", 3L), DatabaseScripts.sourceManifest(output));
+    assertEquals(Map.of("public.a", 2L), DatabaseScripts.manifest(output));
+    assertNull(DatabaseScripts.sourceManifest("qits-manifest-begin\npublic.a=2\nqits-manifest-end\n"));
+  }
+
+  @Test
+  void aStreamedMovesSpaceScriptMeasuresTheDataDirectoryAlone() {
+    String space = DatabaseScripts.spaceData();
+    assertTrue(space.contains("COPY qits_df (line) FROM PROGRAM :'qits_df_cmd'"), space);
+    assertFalse(space.contains(DatabaseScripts.VOLUME_DF_MARKER), space);
+    assertFalse(space.contains(DatabaseContainers.MOUNT), space);
+  }
+
+  @Test
   void theFirstDifferenceNamesTheTable() {
     assertNull(DatabaseScripts.firstDifference(Map.of("a.t", 1L), Map.of("a.t", 1L)));
     assertEquals(

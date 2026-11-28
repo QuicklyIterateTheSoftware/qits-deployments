@@ -181,6 +181,11 @@ class SelfMoveBootTest {
     }
 
     @Override
+    public Outcome runMoveStream(OneShot shot, String targetNetwork, Duration timeout) {
+      throw new AssertionError("the deployer's own move never streams");
+    }
+
+    @Override
     public boolean createVolume(String volume) {
       return createVolume(volume, Map.of());
     }
@@ -617,6 +622,11 @@ class SelfMoveBootTest {
     @Override
     public Outcome run(OneShot shot, Duration timeout) {
       return pg.run(shot, timeout);
+    }
+
+    @Override
+    public Outcome runMoveStream(OneShot shot, String targetNetwork, Duration timeout) {
+      throw new AssertionError("the deployer's own move never streams");
     }
 
     @Override
