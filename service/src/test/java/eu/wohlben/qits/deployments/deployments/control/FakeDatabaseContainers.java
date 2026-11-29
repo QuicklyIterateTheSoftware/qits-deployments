@@ -50,10 +50,12 @@ public class FakeDatabaseContainers implements DatabaseContainers {
   private final Map<String, Runnable> onKill = new ConcurrentHashMap<>();
   private final Map<String, Map<String, String>> labelled = new ConcurrentHashMap<>();
   private final List<String> streamTargets = Collections.synchronizedList(new ArrayList<>());
+  private final List<Duration> streamTimeouts = Collections.synchronizedList(new ArrayList<>());
   private volatile Drain drain = Drain.DRAINED;
 
   public void reset() {
     streamTargets.clear();
+    streamTimeouts.clear();
     shots.clear();
     created.clear();
     removed.clear();
@@ -214,12 +216,18 @@ public class FakeDatabaseContainers implements DatabaseContainers {
   public Outcome runMoveStream(OneShot shot, String targetNetwork, Duration timeout) {
     shots.add(shot);
     streamTargets.add(targetNetwork);
+    streamTimeouts.add(timeout);
     String refusal = DatabaseContainers.streamRefusal(shot, targetNetwork);
     if (refusal != null) {
       return new Outcome(-1, "refused the container: " + refusal, false);
     }
     Function<OneShot, Outcome> answer = scripted.get(shot.purpose());
     return answer != null ? answer.apply(shot) : streamed(MANIFEST, MANIFEST);
+  }
+
+  /** The deadline each streamed move was given, in order. */
+  public List<Duration> streamTimeouts() {
+    return List.copyOf(streamTimeouts);
   }
 
   /** The second network each streamed move joined, in order. */

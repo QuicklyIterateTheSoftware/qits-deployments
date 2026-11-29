@@ -547,7 +547,7 @@ A *table* is a `pd_edge_route_table` row (`public`, `private`) and the name `GET
 
 | target | table it carries | url key (default) |
 |---|---|---|
-| `public` | `public` | `qits.deployments.edges.public-url` (`https://idp.qits.<domain>` — not the bare `qits.<domain>` apex, which is the landing app's door and, since qits-2360, private) |
+| `public` | `public` | `qits.deployments.edges.public-url` (`https://node.<domain>`, the node record qits-edge writes — no application's name, because `qits.<domain>` (qits-2360) and `idp.qits.<domain>` (qits-2738) are answered publicly by the tunnel address; qits-2821) |
 | `private` | `private` | `qits.deployments.edges.private-url` (`http://<env>-qits-edge-private:80`) |
 | `overlay` | `private` | `qits.deployments.edges.overlay-url` (`http://<env>-qits-edge-overlay:80`) |
 

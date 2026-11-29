@@ -91,6 +91,8 @@ erDiagram
     string environment_id
     text gate_detail
     instant gate_settled_at
+    text hold_issue
+    instant hold_issue_resolved_at
     string package_name "length 255"
     string priority "length 32"
     string project_id
