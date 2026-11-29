@@ -29,7 +29,11 @@ public enum DatabaseServer {
     this.application = application;
   }
 
-  /** The rule: {@code private} → {@link #PRIVATE}; {@code public} and none → {@link #PUBLIC}. */
+  /**
+   * The rule: {@code private} → {@link #PRIVATE}; {@code public}, {@code both} and none → {@link
+   * #PUBLIC}. {@code both} counts as public (qits-2819), so public ↔ both moves no database and
+   * both → private moves it exactly as public → private does.
+   */
   public static DatabaseServer forExposure(DeploymentDriver.Exposure exposure) {
     return exposure == DeploymentDriver.Exposure.PRIVATE ? PRIVATE : PUBLIC;
   }

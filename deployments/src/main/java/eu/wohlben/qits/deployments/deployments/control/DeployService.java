@@ -1252,7 +1252,7 @@ public class DeployService implements ReleaseAnnouncements {
                     snapshot.apiDocsPath(),
                     snapshot.navigation(),
                     snapshot.endpoints(),
-                    liveExposure(row.containerName()).wire(),
+                    liveExposure(row.containerName()).routing().wire(),
                     // A row records no variant; an adopted deployment is announced as the
                     // application it is, which is all the edges read.
                     null),
@@ -3749,6 +3749,12 @@ public class DeployService implements ReleaseAnnouncements {
       return;
     }
     Plan plan = started.withVolumes(volumeResolution);
+    if (plan.exposure() == DeploymentDriver.Exposure.BOTH) {
+      // One line per deploy, so a service left on both shows in every log (qits-2819).
+      LOG.warnf(
+          "%s: transitional exposure both; remove before qits-2737 closes",
+          plan.applicationName());
+    }
     // The declared predecessor, read once before anything moves: null for every spec without
     // `renamed_from`, and for one whose predecessor is not deployed in this tier — see `Rename`.
     Rename rename = renameOf(plan);
@@ -5615,7 +5621,8 @@ public class DeployService implements ReleaseAnnouncements {
                     plan.apiDocsPath(),
                     plan.navigation(),
                     plan.endpoints(),
-                    plan.exposure().wire(),
+                    // Its routing class: `both` is announced `public` (qits-2819).
+                    plan.exposure().routing().wire(),
                     plan.variant()),
                 plan.cause()));
   }
@@ -5679,7 +5686,7 @@ public class DeployService implements ReleaseAnnouncements {
       Instant finishedAt,
       UUID cause,
       String serviceName) {
-    String exposure = liveExposure(serviceName).wire();
+    String exposure = liveExposure(serviceName).routing().wire();
     announce(
         deploymentId,
         announcer ->

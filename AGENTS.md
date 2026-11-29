@@ -831,8 +831,19 @@ cutover depends on the update order, and the parser's ceiling exists because of 
 or `both`, case-sensitive, anything else refused naming the three. It decides two things, both here:
 the networks (`SwarmDeploymentDriver.collapse`: `public` → `[qits-net]`, `private` →
 `[qits-private]`, `both` → `[qits-net, qits-private]`, the per-env and per-app `PdNetworks` names
-still dropped) and `DeploymentActive.exposure`, the class each edge filters its routes on. Five
+still dropped) and `DeploymentActive.exposure`, the class each edge filters its routes on. Six
 things about it, each easy to undo by accident:
+
+- **`both` is transitional** (qits-2819, for qits-2737 only; qits-2174 had refused it). It is
+  `both` in the spec, on `Exposure` and on the exposure label, and PUBLIC everywhere else:
+  `Exposure.routing()` is what `DeploymentActive.exposure` carries and the route tables file it
+  under (`public`), and `DatabaseServer.forExposure` puts its claim on the public server, so public ↔
+  both moves no database. Like `private` it gets the resolver edge's VIP first in its `--dns`
+  (`wantsPrivateEdgeResolvers` is `!= PUBLIC`). `apply` skips `bridgeRefusal` for it alone;
+  `NetworkCheck` counts it rather than reporting it bridged; `DeployService` logs one WARN naming
+  qits-2737 per deploy; `leavingBoth` recreates a service leaving `qits-private` for `qits-net`
+  while its live spec holds a `--dns`, so no resolver list naming an unreachable VIP survives. Remove all of it when qits-2737
+  closes.
 
 - **`qits-private` is made by the deployer, encrypted at birth.** `ensureNetwork` treats it as the
   second collapsed network and `buildNetworkCreateArgv` gives it its own argv — `network create -d
@@ -1988,7 +1999,7 @@ by accident:
   still deploys; `EgressDeclarationParserTest` holds every rule.
 - **The table is PUSHED to qits-egress; qits-egress never pulls it.** qits-egress is public (on
   qits-net, so qits-edge can call it) and this service is private, and a public service cannot reach
-  a private one — `exposure: both` is refused (qits-2174), and the dossier's original pull design was
+  a private one — `exposure: both` was refused then (qits-2174; re-admitted as a transition by qits-2819), and the dossier's original pull design was
   corrected on the thread on 2026-11-25 for exactly that. So the shape is the edge route tables':
   `EgressGrantClient` the seam, `egresshost/HttpEgressGrantClient` the copy of
   `HttpEdgeRouteClient` (`PUT`/`GET <qits.deployments.egress.url>/grant-table`, the `GitHostBearer`
