@@ -54,6 +54,43 @@ class NetworkCheckTest {
         findings.misplaced());
   }
 
+  private static DeploymentDriver.LabelledService both(String service, String placement) {
+    DeploymentDriver.LabelledService placed = placed(service, placement);
+    Map<String, String> labels = new HashMap<>(placed.labels());
+    labels.put(DeploymentDriver.EXPOSURE_LABEL, "both");
+    return new DeploymentDriver.LabelledService(service, labels);
+  }
+
+  @Test
+  void aServiceLabelledBothOnTheTwoIsCountedAndNoFinding() {
+    // qits-2819: the transitional exposure is no bridge, but it is counted so a leftover shows.
+    NetworkCheck.Findings findings =
+        NetworkCheck.check(
+            List.of(both("dev-qits-idp", FLAT + "," + PRIVATE), placed("dev-qits-ci", FLAT)),
+            Map.of("dev-qits-idp", Set.of(FLAT, PRIVATE), "dev-qits-ci", Set.of(FLAT)),
+            FLAT,
+            PRIVATE);
+
+    assertTrue(findings.clean(), findings.toString());
+    assertEquals(List.of("dev-qits-idp"), findings.both());
+  }
+
+  @Test
+  void aServiceLabelledBothOnOneNetworkIsMisplacedAndNotCounted() {
+    NetworkCheck.Findings findings =
+        NetworkCheck.check(
+            List.of(both("dev-qits-idp", FLAT + "," + PRIVATE)),
+            Map.of("dev-qits-idp", Set.of(FLAT)),
+            FLAT,
+            PRIVATE);
+
+    assertEquals(List.of(), findings.both());
+    assertEquals(List.of(), findings.bridged());
+    assertEquals(
+        List.of(new SplitCheckDto.Misplaced("dev-qits-idp", FLAT + "," + PRIVATE, List.of(FLAT))),
+        findings.misplaced());
+  }
+
   @Test
   void aServiceOnAnotherNetworkThanItsLabelIsMisplaced() {
     NetworkCheck.Findings findings =
