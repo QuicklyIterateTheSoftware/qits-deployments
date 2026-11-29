@@ -432,8 +432,11 @@ qits-2737 closes; the value is then refused again. A `both` service:
 - is routed as `public`: its exposure label says `both`, but the route tables put it in the public
   table with exposure `public`, and `DeploymentActive.exposure` is `public`, so its host and DNS
   record do not change and the private edges do not serve it;
-- keeps its postgres claim where a public service's is (`DatabaseServer.forExposure`): public →
-  both and both → public move nothing; both → private moves the database as public → private does;
+- keeps its postgres claim on the PRIVATE server, as a private service does
+  (`DatabaseServer.forExposure`; the owner's correction of 2026-11-29: the data moves first, the
+  network after). public → both moves the database to the private server, streamed, as public →
+  private does; both → private moves nothing; both → public moves it back. It reaches
+  `<env>-qits-oci-postgresql-private` because it is on `qits-private`;
 - logs, on every deployment, WARN `<app>: transitional exposure both; remove before qits-2737
   closes`, and the split check counts it.
 

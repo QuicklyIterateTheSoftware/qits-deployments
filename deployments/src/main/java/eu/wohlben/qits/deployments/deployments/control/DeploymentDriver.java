@@ -1547,9 +1547,10 @@ public interface DeploymentDriver {
    *       private edge, reached over the tunnel, routes it.
    *   <li><b>{@code both}</b> — TRANSITIONAL, for qits-2737 only (qits-2819) — joins the two, and
    *       gets the resolver edge's VIP first in its DNS as a private service does, so it reaches
-   *       private names. For everything else it is public: the public edge routes it ({@link
-   *       #routing()}), and its database stays on the public server ({@code
-   *       DatabaseServer#forExposure}), so public ↔ both moves no database. Every deployment of one
+   *       private names, the private postgres among them. The public edge routes it ({@link
+   *       #routing()}), and its database lives on the PRIVATE server ({@code
+   *       DatabaseServer#forExposure}), so public → both moves the database and both → private
+   *       moves nothing. Every deployment of one
    *       logs a WARN naming qits-2737, and the split check counts them. Remove the value before
    *       qits-2737 closes.
    * </ul>

@@ -838,8 +838,9 @@ things about it, each easy to undo by accident:
 - **`both` is transitional** (qits-2819, for qits-2737 only; qits-2174 had refused it). It is
   `both` in the spec, on `Exposure` and on the exposure label, and PUBLIC everywhere else:
   `Exposure.routing()` is what `DeploymentActive.exposure` carries and the route tables file it
-  under (`public`), and `DatabaseServer.forExposure` puts its claim on the public server, so public ↔
-  both moves no database. Like `private` it gets the resolver edge's VIP first in its `--dns`
+  under (`public`), while `DatabaseServer.forExposure` puts its claim on the PRIVATE server, so
+  public → both moves the database and both → private moves nothing (owner, 2026-11-29: data
+  first, network after). Like `private` it gets the resolver edge's VIP first in its `--dns`
   (`wantsPrivateEdgeResolvers` is `!= PUBLIC`). The parser refuses it for the three edges, the
   deployer and the `qits-edge` image (`DeploymentSpecParser.bothRefusal`); `apply` skips
   `bridgeRefusal` only for an ordinary `both` service (`bothExempt`), and `NetworkCheck` still

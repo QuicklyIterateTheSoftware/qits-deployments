@@ -1264,12 +1264,14 @@ class DeploymentSpecParserTest {
   }
 
   @Test
-  void bothIsRoutedAsPublicAndKeepsItsDatabaseOnThePublicServer() {
-    // qits-2819: the transitional value is public for every edge and for database placement.
+  void bothIsRoutedAsPublicAndKeepsItsDatabaseOnThePrivateServer() {
+    // qits-2819: the transitional value is public for every edge and private for its database.
     assertEquals(DeploymentDriver.Exposure.PUBLIC, DeploymentDriver.Exposure.BOTH.routing());
     assertEquals(DeploymentDriver.Exposure.PUBLIC, DeploymentDriver.Exposure.PUBLIC.routing());
     assertEquals(DeploymentDriver.Exposure.PRIVATE, DeploymentDriver.Exposure.PRIVATE.routing());
-    assertEquals(DatabaseServer.PUBLIC, DatabaseServer.forExposure(DeploymentDriver.Exposure.BOTH));
+    assertEquals(DatabaseServer.PRIVATE, DatabaseServer.forExposure(DeploymentDriver.Exposure.BOTH));
+    assertEquals(DatabaseServer.PRIVATE, DatabaseServer.forExposure(DeploymentDriver.Exposure.PRIVATE));
+    assertEquals(DatabaseServer.PUBLIC, DatabaseServer.forExposure(DeploymentDriver.Exposure.PUBLIC));
   }
 
   @Test

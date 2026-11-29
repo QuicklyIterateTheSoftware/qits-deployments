@@ -201,8 +201,8 @@ import java.util.regex.Pattern;
  * {@code private} joins the encrypted {@code qits-private} overlay only, so only the private edge
  * over the tunnel can reach it. <b>{@code both} is transitional</b> (qits-2819, for qits-2737
  * only): it joins the two, takes the resolver edge's VIP first in its DNS as a private service does,
- * and is otherwise public — the public edge routes it and its database stays on the public server,
- * so public ↔ both moves nothing. Every deployment of it logs a WARN naming qits-2737; remove the
+ * is routed by the public edge, and keeps its database on the PRIVATE server, so public → both
+ * moves the database and both → private moves nothing. Every deployment of it logs a WARN naming qits-2737; remove the
  * value before qits-2737 closes. Otherwise a service sits on exactly one network (qits-2174). The
  * wire alias is set on each network the service joins, and the class rides {@code
  * DeploymentActive.exposure} as its routing class ({@code both} as {@code public}), which is what

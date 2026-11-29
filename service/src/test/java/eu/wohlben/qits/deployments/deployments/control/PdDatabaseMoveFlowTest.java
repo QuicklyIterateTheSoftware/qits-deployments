@@ -265,13 +265,15 @@ class PdDatabaseMoveFlowTest {
   }
 
   @Test
-  void bothKeepsThePublicDatabaseWarnsOnEveryDeployAndBothToPrivateMovesIt() throws Exception {
-    // qits-2819: `both` is public for database placement, so public → both and both → public move
-    // nothing, and both → private moves the claim as public → private does, streamed (qits-2808).
+  void bothKeepsItsDatabaseOnThePrivateServerAndWarnsOnEveryDeploy() throws Exception {
+    // qits-2819 (owner, 2026-11-29: data first, network after): `both` is private for database
+    // placement, so public → both moves the claim, streamed (qits-2808); both → private moves
+    // nothing; both → public moves it back.
     String token = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     String environment = "dbbo-" + token;
     String environmentId = createDesignatedEnvironment(environment);
     String application = "dbbo-app-" + token;
+    String database = "qits_dbbo_app_" + token;
     specs.script(application, declaring(DeploymentDriver.Exposure.PUBLIC));
     driver.scriptRunningImage(environment + "-qits-oci-postgresql", "registry.example/qits/pg:1");
     driver.scriptRunningImage(environment + "-qits-oci-postgresql-private", "registry.example/qits/pg:1");
@@ -283,11 +285,14 @@ class PdDatabaseMoveFlowTest {
     specs.script(application, declaring(DeploymentDriver.Exposure.BOTH));
     List<String> logs = logsOf(() -> releaseUnchecked(application, "2026.102.120000"));
     assertEquals("ACTIVE", statuses(environmentId).get(0));
-    assertEquals("public", claim(application, environment).server, "public → both moves nothing");
-    assertEquals(0, containers.shots(DatabaseContainers.STREAM).size());
+    assertEquals("private", claim(application, environment).server, "public → both moves it");
+    assertEquals(1, containers.shots(DatabaseContainers.STREAM).size(), "streamed, one container");
+    DeploymentDriver.ServiceSpec onBoth = driver.applied().get(driver.applied().size() - 1);
+    assertEquals(DeploymentDriver.Exposure.BOTH, onBoth.exposure());
     assertEquals(
-        DeploymentDriver.Exposure.BOTH,
-        driver.applied().get(driver.applied().size() - 1).exposure());
+        "jdbc:postgresql://" + environment + "-qits-oci-postgresql-private:5432/" + database,
+        onBoth.resources().get(0).value("URL"),
+        "a both service is handed the private server, which it reaches on qits-private");
     assertEquals(
         1,
         logs.stream()
@@ -296,18 +301,23 @@ class PdDatabaseMoveFlowTest {
             .count(),
         logs.toString());
 
-    specs.script(application, declaring(DeploymentDriver.Exposure.PUBLIC));
+    specs.script(application, declaring(DeploymentDriver.Exposure.PRIVATE));
     release(application, "2026.103.120000");
-    assertEquals("public", claim(application, environment).server, "both → public moves nothing");
-    assertEquals(0, containers.shots(DatabaseContainers.STREAM).size());
+    assertEquals("ACTIVE", statuses(environmentId).get(0));
+    assertEquals("private", claim(application, environment).server, "both → private moves nothing");
+    assertEquals(1, containers.shots(DatabaseContainers.STREAM).size(), "no second move");
 
     specs.script(application, declaring(DeploymentDriver.Exposure.BOTH));
     release(application, "2026.104.120000");
-    specs.script(application, declaring(DeploymentDriver.Exposure.PRIVATE));
+    assertEquals(1, containers.shots(DatabaseContainers.STREAM).size(), "private → both moves nothing");
+    specs.script(application, declaring(DeploymentDriver.Exposure.PUBLIC));
     release(application, "2026.105.120000");
     assertEquals("ACTIVE", statuses(environmentId).get(0));
-    assertEquals("private", claim(application, environment).server, "both → private moves it");
-    assertEquals(1, containers.shots(DatabaseContainers.STREAM).size(), "streamed, one container");
+    assertEquals("public", claim(application, environment).server, "both → public moves it back");
+    assertEquals(2, containers.shots(DatabaseContainers.STREAM).size());
+    assertEquals(
+        "jdbc:postgresql://" + environment + "-qits-oci-postgresql:5432/" + database,
+        lastBoundUrl());
   }
 
   private void releaseUnchecked(String application, String version) {

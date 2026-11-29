@@ -30,12 +30,17 @@ public enum DatabaseServer {
   }
 
   /**
-   * The rule: {@code private} → {@link #PRIVATE}; {@code public}, {@code both} and none → {@link
-   * #PUBLIC}. {@code both} counts as public (qits-2819), so public ↔ both moves no database and
-   * both → private moves it exactly as public → private does.
+   * The rule: {@code private} and {@code both} → {@link #PRIVATE}; {@code public} and none → {@link
+   * #PUBLIC}. {@code both} counts as private (qits-2819, the owner's correction of 2026-11-29: the
+   * data moves first, the network after), so public → both moves the database to the private
+   * server as public → private does, both → private moves nothing, and both → public moves it back.
+   * A {@code both} service reaches the private server because it is on qits-private.
    */
   public static DatabaseServer forExposure(DeploymentDriver.Exposure exposure) {
-    return exposure == DeploymentDriver.Exposure.PRIVATE ? PRIVATE : PUBLIC;
+    return exposure == DeploymentDriver.Exposure.PRIVATE
+            || exposure == DeploymentDriver.Exposure.BOTH
+        ? PRIVATE
+        : PUBLIC;
   }
 
   /**
