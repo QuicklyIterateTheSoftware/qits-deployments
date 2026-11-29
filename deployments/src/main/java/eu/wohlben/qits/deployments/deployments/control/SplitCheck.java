@@ -51,17 +51,18 @@ public class SplitCheck {
   static final String PROBE_SUFFIX = "/q/health/ready";
 
   /**
-   * The subdomain prefixed onto the domain to reach a host only the public edge serves. {@code
-   * qits.<domain>} is the landing app's door and, since qits-2360, {@code exposure: private} —
-   * answered publicly by the private tunnel address, not the public edge — so the probe dials
-   * {@code idp.qits.<domain>} instead: qits-idp stays public, and the edge answers {@code
-   * /edge-route-table} on every vhost regardless of which application it names.
+   * The label prefixed onto the domain to reach a host only the public edge serves: {@code
+   * node.<domain>}, the node record qits-edge's HostRecords writes, an A record to the server that
+   * names no application. An application's name does not stay public: {@code qits.<domain>} is the
+   * landing app's door and private since qits-2360, and {@code idp.qits.<domain>}, used here until
+   * qits-2821, goes private with qits-2738. Public DNS answers such a name with the tunnel address,
+   * so a probe through it would reach the private edge.
    */
-  static final String PUBLIC_EDGE_SUBDOMAIN = "idp.qits.";
+  static final String PUBLIC_EDGE_LABEL = "node.";
 
   /** The public edge's apex for this domain: a name only the public edge serves. */
   static String publicEdgeApex(String domain) {
-    return PUBLIC_EDGE_SUBDOMAIN + domain;
+    return PUBLIC_EDGE_LABEL + domain;
   }
 
   @Inject EdgeRouteTables tables;
