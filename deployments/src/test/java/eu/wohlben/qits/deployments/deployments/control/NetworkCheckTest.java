@@ -76,6 +76,27 @@ class NetworkCheckTest {
   }
 
   @Test
+  void anEdgeOrTheDeployerLabelledBothOnTheTwoIsStillBridged() {
+    // qits-2819: `both` is for ordinary services; the label exempts neither an edge nor the
+    // deployer.
+    Map<String, Set<String>> attached = new HashMap<>();
+    List<DeploymentDriver.LabelledService> services = new java.util.ArrayList<>();
+    for (String app :
+        List.of("qits-edge", "qits-edge-private", "qits-edge-overlay", "qits-deployments")) {
+      services.add(both(app, FLAT + "," + PRIVATE));
+      attached.put(app, Set.of(FLAT, PRIVATE));
+    }
+
+    NetworkCheck.Findings findings = NetworkCheck.check(services, attached, FLAT, PRIVATE);
+
+    assertEquals(List.of(), findings.both());
+    assertEquals(
+        List.of("qits-deployments", "qits-edge", "qits-edge-overlay", "qits-edge-private"),
+        findings.bridged().stream().map(SplitCheckDto.Bridged::service).toList());
+    assertTrue(!findings.clean());
+  }
+
+  @Test
   void aServiceLabelledBothOnOneNetworkIsMisplacedAndNotCounted() {
     NetworkCheck.Findings findings =
         NetworkCheck.check(

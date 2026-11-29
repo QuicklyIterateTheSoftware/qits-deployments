@@ -1273,6 +1273,43 @@ class DeploymentSpecParserTest {
   }
 
   @Test
+  void bothIsRefusedForEachEdgeAndForTheDeployer() {
+    // qits-2819: an edge or the deployer on the two networks is a bridge, never a transition.
+    for (String application :
+        List.of("qits-edge", "qits-edge-private", "qits-edge-overlay", "qits-deployments")) {
+      String message = messageOf("application: " + application + "\nexposure: both\n");
+      assertTrue(
+          message.contains("`exposure: both` is refused for " + application), message);
+      assertTrue(message.contains("(qits-2819)"), message);
+    }
+  }
+
+  @Test
+  void bothIsRefusedForAnySpecDeployingTheEdgesImage() {
+    String message = messageOf("application: qits-edge-other\nimage: qits-edge\nexposure: both\n");
+    assertTrue(message.contains("deploying the image qits-edge"), message);
+    assertTrue(message.contains("(qits-2819)"), message);
+    // ...and an ordinary service may say it.
+    assertEquals(
+        DeploymentDriver.Exposure.BOTH,
+        parse("application: qits-idp\nexposure: both\n").exposure());
+  }
+
+  @Test
+  void bothIsRefusedForAVariantOfTheEdgeThatInheritsItsImage() {
+    SpecException thrown =
+        assertThrows(
+            SpecException.class,
+            () ->
+                DeploymentSpecParser.checkVariant(
+                    parse("application: qits-edge-third\nexposure: both\n"),
+                    "third",
+                    "qits-edge",
+                    "deployments.third.yml"));
+    assertTrue(thrown.getMessage().contains("(qits-2819)"), thrown.getMessage());
+  }
+
+  @Test
   void aBadExposureIsRefusedNamingTheThreeAndCaseCounts() {
     // A typo read as `public` would put an application meant for the tunnel alone on the public
     // edge, so it is a refusal rather than a default.

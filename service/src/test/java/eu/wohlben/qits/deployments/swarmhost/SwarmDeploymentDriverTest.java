@@ -4237,18 +4237,37 @@ class SwarmDeploymentDriverTest {
   }
 
   @Test
-  void thePublicEdgeOnBothJoinsTheTwoAndStillGetsNoResolver() {
-    SwarmDeploymentDriver driver = driverWithUpstreams();
-    scriptPrivateEdge("10.231.0.5");
-    DeploymentDriver.ServiceSpec edge =
-        shaped("qits-edge", "dev-qits-edge", DeploymentDriver.Exposure.BOTH);
+  void anEdgeThatSaysBothIsRefusedAsABridgeByTheDriverToo() {
+    // qits-2819: the parser refuses it first; this is the belt at the argv.
+    SwarmDeploymentDriver driver = driver();
+    for (String application : List.of("qits-edge", "qits-edge-private", "qits-edge-overlay")) {
+      DeploymentDriver.ServiceSpec edge =
+          shaped(application, "dev-" + application, DeploymentDriver.Exposure.BOTH);
 
-    List<String> argv = driver.buildCreateArgv(edge, edge.wireAlias(), driver.collapse(edge));
+      assertFalse(driver.bothExempt(edge, false), application);
+      DeploymentDriver.ApplyResult applied = driver.apply(edge);
+      assertEquals(DeploymentDriver.ApplyOutcome.REFUSED, applied.outcome(), application);
+      assertTrue(applied.detail().contains("may not say exposure both"), applied.detail());
+    }
+    assertTrue(cli.matching("service create").isEmpty());
+  }
 
-    assertEquals(
-        List.of("--network", "qits-net", "--network", "qits-private"), networkArguments(argv));
-    assertEquals(List.of(), dnsArguments(argv, "--dns"));
-    assertFalse(driver.wantsPrivateEdgeResolvers(edge));
+  @Test
+  void onlyAnOrdinaryBothServiceIsExemptFromTheBridgeRefusal() {
+    SwarmDeploymentDriver driver = driver();
+    DeploymentDriver.ServiceSpec both = exposed(DeploymentDriver.Exposure.BOTH);
+
+    assertTrue(driver.bothExempt(both, false));
+    assertFalse(driver.bothExempt(both, true), "never the deployer's own service");
+    assertFalse(driver.bothExempt(exposed(DeploymentDriver.Exposure.PUBLIC), false));
+    assertFalse(
+        driver.bothExempt(
+            shaped("qits-deployments", "dev-qits-deployments", DeploymentDriver.Exposure.BOTH),
+            false),
+        "the deployer by name");
+    assertEquals("qits-edge", SwarmDeploymentDriver.imageName("registry.example:5000/qits/qits-edge:2026.1.1"));
+    assertEquals("qits-edge", SwarmDeploymentDriver.imageName("qits/qits-edge@sha256:abc"));
+    assertEquals("qits-edge", SwarmDeploymentDriver.imageName("qits-edge"));
   }
 
 
