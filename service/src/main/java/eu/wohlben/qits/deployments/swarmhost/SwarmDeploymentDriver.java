@@ -851,6 +851,16 @@ public class SwarmDeploymentDriver implements DeploymentDriver {
       LOG.warnf("Refusing to deploy %s: %s", name, refusal);
       return new ApplyResult(ApplyOutcome.REFUSED, refusal);
     }
+    if (spec.exposure() == Exposure.BOTH && !bothExempt(spec, self)) {
+      // The parser refuses these first (qits-2819); this is the belt, before anything is asked of
+      // the runtime, whichever path — create or update — the deployment would take.
+      String refusal =
+          spec.applicationName()
+              + " may not say exposure both: an edge or the deployer on qits-net and qits-private"
+              + " at once is a bridge (qits-2819)";
+      LOG.warnf("Refusing to deploy %s: %s", name, refusal);
+      return new ApplyResult(ApplyOutcome.REFUSED, refusal);
+    }
     boolean exists = serviceExists(target);
     // A declared volume the live service does not have can only reach it through a CREATE — see
     // `missingDeclaredVolume`. Never for a self-update: removing the service this process answers
@@ -937,9 +947,9 @@ public class SwarmDeploymentDriver implements DeploymentDriver {
     }
     // A service sits on one network (qits-2174): an argv that would leave it on the flat one AND
     // the private one is a bridge between them, and it is refused before anything below removes,
-    // reaps or runs. The one exception is a spec that SAYS both (qits-2819, transitional for
-    // qits-2737) — not the deployer, not an edge by itself.
-    String bridge = spec.exposure() == Exposure.BOTH ? null : bridgeRefusal(target, argv);
+    // reaps or runs. The one exception is an ORDINARY service whose spec says both (qits-2819,
+    // transitional for qits-2737) — never the deployer, never an edge (`bothExempt`).
+    String bridge = bothExempt(spec, self) ? null : bridgeRefusal(target, argv);
     if (bridge != null) {
       LOG.warnf("Refusing to deploy %s: %s", name, bridge);
       return new ApplyResult(ApplyOutcome.REFUSED, bridge);
@@ -3661,6 +3671,37 @@ public class SwarmDeploymentDriver implements DeploymentDriver {
       return service + " would sit on " + flat + " and " + hidden + " at once; refused (qits-2174)";
     }
     return null;
+  }
+
+  /**
+   * Whether {@code spec} may sit on the two networks (qits-2819): it says {@code both}, it is not
+   * this deployer, not an edge by application, and not deploying the edge's image. The parser
+   * refuses the others already; this is the belt at the last line before the argv runs.
+   */
+  boolean bothExempt(ServiceSpec spec, boolean self) {
+    return spec.exposure() == Exposure.BOTH
+        && !self
+        && !isEdge(spec)
+        && DeploymentSpecParser.bothRefusal(spec.applicationName(), imageName(spec.imageRef()))
+            == null;
+  }
+
+  /** The last path segment of an image reference, without tag or digest. */
+  static String imageName(String imageRef) {
+    if (imageRef == null) {
+      return null;
+    }
+    String name = imageRef;
+    int digest = name.indexOf('@');
+    if (digest >= 0) {
+      name = name.substring(0, digest);
+    }
+    int slash = name.lastIndexOf('/');
+    int colon = name.lastIndexOf(':');
+    if (colon > slash) {
+      name = name.substring(0, colon);
+    }
+    return name.substring(slash + 1);
   }
 
   /** The network an attachment names: {@code <net>} or {@code name=<net>[,alias=…]}. */

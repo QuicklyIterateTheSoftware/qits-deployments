@@ -16,9 +16,10 @@ import java.util.TreeSet;
  *
  * <ul>
  *   <li><b>{@code bridged}</b>: a service on both the flat network ({@code qits-net}) and the
- *       private one ({@code qits-private}). Exempt only is a service labelled with the
+ *       private one ({@code qits-private}). Exempt only is an ordinary service labelled with the
  *       transitional exposure {@code both} (qits-2819) and placed on exactly the two; it is counted
- *       in {@code both} instead, so a leftover shows.
+ *       in {@code both} instead, so a leftover shows. An edge or the deployer on the two is bridged
+ *       whatever its label says.
  *   <li><b>{@code misplaced}</b>: a service carrying {@link DeploymentDriver#PLACEMENT_LABEL} whose
  *       attached networks are not exactly the network (or, for {@code both}, the comma-separated
  *       networks) it names. A bridged service is reported under both findings; a service without a
@@ -87,8 +88,12 @@ public final class NetworkCheck {
         continue;
       }
       List<String> sorted = List.copyOf(new TreeSet<>(networks));
+      // An edge or the deployer may never be on both (qits-2819), whatever its label says.
       boolean labelledBoth =
-          DeploymentDriver.Exposure.BOTH.wire().equals(service.label(DeploymentDriver.EXPOSURE_LABEL));
+          DeploymentDriver.Exposure.BOTH.wire().equals(service.label(DeploymentDriver.EXPOSURE_LABEL))
+              && DeploymentSpecParser.bothRefusal(
+                      service.label(DeploymentDriver.APP_NAME_LABEL), null)
+                  == null;
       boolean onTwo = networks.equals(Set.of(flatNetwork, privateNetwork));
       if (labelledBoth && onTwo) {
         both.add(service.service());

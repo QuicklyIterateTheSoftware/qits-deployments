@@ -839,11 +839,13 @@ things about it, each easy to undo by accident:
   `Exposure.routing()` is what `DeploymentActive.exposure` carries and the route tables file it
   under (`public`), and `DatabaseServer.forExposure` puts its claim on the public server, so public ↔
   both moves no database. Like `private` it gets the resolver edge's VIP first in its `--dns`
-  (`wantsPrivateEdgeResolvers` is `!= PUBLIC`). `apply` skips `bridgeRefusal` for it alone;
-  `NetworkCheck` counts it rather than reporting it bridged; `DeployService` logs one WARN naming
-  qits-2737 per deploy; `leavingBoth` recreates a service leaving `qits-private` for `qits-net`
-  while its live spec holds a `--dns`, so no resolver list naming an unreachable VIP survives. Remove all of it when qits-2737
-  closes.
+  (`wantsPrivateEdgeResolvers` is `!= PUBLIC`). The parser refuses it for the three edges, the
+  deployer and the `qits-edge` image (`DeploymentSpecParser.bothRefusal`); `apply` skips
+  `bridgeRefusal` only for an ordinary `both` service (`bothExempt`), and `NetworkCheck` still
+  reports an edge or the deployer on the two as bridged, while it counts an ordinary one instead;
+  `DeployService` logs one WARN naming qits-2737 per deploy; `leavingBoth` recreates a service
+  leaving `qits-private` for `qits-net` while its live spec holds a `--dns`, so no resolver list
+  naming an unreachable VIP survives. Remove all of it when qits-2737 closes.
 
 - **`qits-private` is made by the deployer, encrypted at birth.** `ensureNetwork` treats it as the
   second collapsed network and `buildNetworkCreateArgv` gives it its own argv — `network create -d

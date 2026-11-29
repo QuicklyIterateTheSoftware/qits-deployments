@@ -901,6 +901,12 @@ public final class DeploymentSpecParser {
               + "` beside "
               + (routes.isEmpty() ? "no routes at all" : String.join(",", routes)));
     }
+    if (exposure == DeploymentDriver.Exposure.BOTH) {
+      String refusal = bothRefusal(application, image);
+      if (refusal != null) {
+        throw new SpecException(source + ": " + refusal);
+      }
+    }
     return new DeploymentSpec(
         availableOnEnv,
         deployBranches,
@@ -928,6 +934,41 @@ public final class DeploymentSpecParser {
         variants,
         imageDefaults,
         new DeploymentDriver.InheritedSettings(null, inheritSettings));
+  }
+
+  /**
+   * The applications that may never say {@code exposure: both} (qits-2819): the three edges and
+   * this deployer. An edge on both networks is a bridge between the internet-facing or tunnel side
+   * and the other overlay; the deployer must not bridge the networks it places everything on.
+   */
+  static final Set<String> NEVER_BOTH =
+      Set.of("qits-edge", "qits-edge-private", "qits-edge-overlay", "qits-deployments");
+
+  /** The edge's image: a spec deploying it is an edge whatever its application is called. */
+  static final String EDGE_IMAGE = "qits-edge";
+
+  /**
+   * Why a spec deploying {@code application} from {@code image} may not say {@code both}, or null
+   * (qits-2819). Public so the driver asks the same question of the spec it is handed.
+   */
+  public static String bothRefusal(String application, String image) {
+    if (application != null && NEVER_BOTH.contains(application)) {
+      return "`"
+          + EXPOSURE
+          + ": both` is refused for "
+          + application
+          + ": an edge or the deployer on qits-net and qits-private at once is a bridge; `both` is"
+          + " for ordinary services only (qits-2819)";
+    }
+    if (EDGE_IMAGE.equals(image)) {
+      return "`"
+          + EXPOSURE
+          + ": both` is refused for a spec deploying the image "
+          + EDGE_IMAGE
+          + ": an edge on qits-net and qits-private at once is a bridge; `both` is for ordinary"
+          + " services only (qits-2819)";
+    }
+    return null;
   }
 
   /**
@@ -972,6 +1013,14 @@ public final class DeploymentSpecParser {
     if (!spec.variants().isEmpty()) {
       throw new SpecException(
           source + ": `" + VARIANTS + "` belongs in the main deployments.yml, never in a variant");
+    }
+    if (spec.exposure() == DeploymentDriver.Exposure.BOTH && spec.image() == null) {
+      // A variant with no `image:` deploys the main file's, which defaults to the main
+      // application's name: an edge's variant is an edge (qits-2819).
+      String refusal = bothRefusal(mainApplication, mainApplication);
+      if (refusal != null) {
+        throw new SpecException(source + ": " + refusal);
+      }
     }
     if (spec.renamedFrom() != null) {
       throw new SpecException(

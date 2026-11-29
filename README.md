@@ -434,8 +434,12 @@ qits-2737 closes; the value is then refused again. A `both` service:
 public → both recreates the service once (its placement gains a network). both → private does not:
 `qits-net` is extra beside a present placement, so it leaves by a rolling `--network-rm`, and its
 `--dns` already names the VIP. both → public recreates when the live service has a `--dns`, which would still ask a VIP it
-can no longer reach; without one (an edge) it leaves `qits-private` by the rolling update. `qits-edge` may say `both`: the extra overlay does not touch its ingress-mode publishes, it
-gets no `--dns`, and edges are in no route table, so its variants are unchanged.
+can no longer reach; without one (an edge) it leaves `qits-private` by the rolling update. **`both` is refused for the edges and the deployer**: the parser refuses it for `qits-edge`,
+`qits-edge-private`, `qits-edge-overlay`, `qits-deployments` and any spec deploying the image
+`qits-edge` (a variant of `qits-edge` without its own `image:` included), naming qits-2819; the
+driver refuses their deployment too, as a belt; and the split check reports an edge or the
+deployer on both networks as `bridged` whatever its label says. The public edge's own transition
+needs are qits-2773 and qits-2774.
 
 **The placement is written on the service as labels**, beside the bookkeeping ones and on the
 SERVICE only (`--label` on create, `--label-add` on update, never `--container-label`), so writing
