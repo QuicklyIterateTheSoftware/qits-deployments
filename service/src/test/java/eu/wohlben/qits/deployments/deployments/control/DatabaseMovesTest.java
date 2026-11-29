@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -53,6 +54,14 @@ class DatabaseMovesTest {
     containers.reset();
     driver.reset();
     provisioner.reset();
+    // The volume copy (qits-2175) is what most of this class pins down; the streamed copy, the
+    // shipped default since qits-2808, has its own tests at the end, which switch it back on.
+    moves.streamForTest(false);
+  }
+
+  @AfterEach
+  void configuredCopy() {
+    moves.streamForTest(null);
   }
 
   /** Both servers running in {@code env}, so a container can be given their image. */
@@ -1536,5 +1545,161 @@ class DatabaseMovesTest {
   void anUnreadableGracePeriodIsTreatedAsDockersOwnTenSecondDefault() {
     assertEquals(
         Duration.ofMinutes(2), DatabaseMoves.drainWait(Duration.ofMinutes(2), Optional.empty()));
+  }
+
+  // --- the streamed copy (qits-2808) -------------------------------------------------------------
+
+  @Test
+  void aMoveBetweenTheServersStreamsTheDumpIntoTheRestoreInOneContainerWithNoVolume() {
+    moves.streamForTest(true);
+    serversRunningIn("st-a");
+    claim("qits-ststream", "st-a", "db", "qits_ststream", "public");
+    driver.scriptDeclaredReplicas("st-a-qits-ststream", 1);
+
+    moves.beforeProvisioning(
+        "qits-ststream", "st-a", null, DeploymentDriver.Exposure.PRIVATE, one("db", "qits_ststream"));
+
+    PdResource claim = claimOf("qits-ststream", "st-a", "db");
+    assertEquals("private", claim.server);
+    assertEquals("qits_ststream", claim.databaseName);
+    // One container, on the source's network, joining the target's for the move alone.
+    List<DatabaseContainers.OneShot> streams = containers.shots(DatabaseContainers.STREAM);
+    assertEquals(1, streams.size());
+    DatabaseContainers.OneShot stream = streams.get(0);
+    assertEquals("qits-net", stream.network());
+    assertEquals(List.of("qits-private"), containers.streamTargets());
+    assertNull(stream.volume(), "no dump volume");
+    assertNotNull(stream.moveId(), "a step of the move, so an abort can kill it");
+    assertEquals("st-a-qits-oci-postgresql", stream.environment().get(DatabaseScripts.SOURCE_HOST));
+    assertEquals(
+        "st-a-qits-oci-postgresql-private", stream.environment().get(DatabaseScripts.TARGET_HOST));
+    assertEquals(PUBLIC_IMAGE, stream.image(), "the source server's image");
+    // The passwords are secrets, never in the script.
+    assertEquals(PASSWORD, stream.secrets().get(DatabaseScripts.ROLE_PASSWORD));
+    assertFalse(stream.script().contains(PASSWORD));
+    assertTrue(stream.script().contains("pg_dump -d qits_ststream -Fc"), stream.script());
+    assertTrue(stream.script().contains("| pg_restore -d qits_ststream"), stream.script());
+    // No extract, no ingest, no volume created, measured or removed.
+    assertEquals(List.of(), containers.shots("extract"));
+    assertEquals(List.of(), containers.shots("ingest"));
+    assertEquals(List.of(), containers.createdVolumes());
+    DatabaseContainers.OneShot space = containers.shots("space").get(0);
+    assertNull(space.volume());
+    assertFalse(space.script().contains(DatabaseScripts.VOLUME_DF_MARKER), space.script());
+    // Both manifests were compared and kept.
+    PdDatabaseMove row = movesOf("qits-ststream").get(0);
+    assertEquals(PdDatabaseMoveState.SWITCHED, row.state);
+    assertNotNull(row.sourceCounts);
+    assertEquals(row.sourceCounts, row.targetCounts);
+    assertNull(row.volumeFreeBytes, "no volume measured");
+    assertNotNull(row.targetFreeBytes);
+  }
+
+  @Test
+  void aBrokenStreamAbortsLikeAFailedIngestAndLeavesTheSourceServing() {
+    moves.streamForTest(true);
+    serversRunningIn("st-b");
+    claim("qits-stbroken", "st-b", "db", "qits_stbroken_old", "public");
+    driver.scriptDeclaredReplicas("st-b-qits-stbroken", 1);
+    containers.script(DatabaseContainers.STREAM, shot -> FakeDatabaseContainers.brokenStream());
+
+    ResourceException aborted =
+        assertThrows(
+            ResourceException.class,
+            () ->
+                moves.beforeProvisioning(
+                    "qits-stbroken",
+                    "st-b",
+                    null,
+                    DeploymentDriver.Exposure.PRIVATE,
+                    one("db", "qits_stbroken")));
+
+    assertTrue(aborted.getMessage().contains("the streamed copy"), aborted.getMessage());
+    assertTrue(aborted.getMessage().contains("exit 3"), aborted.getMessage());
+    assertTrue(aborted.getMessage().contains(DatabaseScripts.DUMP_FAILED), aborted.getMessage());
+    // The claim stayed on the source...
+    PdResource claim = claimOf("qits-stbroken", "st-b", "db");
+    assertEquals("public", claim.server);
+    assertEquals("qits_stbroken_old", claim.databaseName);
+    // ...the half-restored target was dropped and the source re-opened...
+    List<String> admin =
+        containers.shots("admin").stream().map(DatabaseContainers.OneShot::script).toList();
+    assertTrue(
+        admin.stream().anyMatch(s -> s.contains("DROP DATABASE IF EXISTS qits_stbroken WITH (FORCE)")),
+        admin.toString());
+    assertTrue(
+        admin.stream()
+            .anyMatch(s -> s.contains("GRANT CONNECT ON DATABASE qits_stbroken_old TO qits_stbroken_old")),
+        admin.toString());
+    assertTrue(admin.stream().noneMatch(s -> s.contains("RENAME TO")), "nothing was renamed");
+    // ...and the service came back up on it.
+    List<String> calls = driver.calls();
+    assertTrue(calls.contains("scale:st-b-qits-stbroken=0"), calls.toString());
+    assertTrue(calls.contains("scale:st-b-qits-stbroken=1"), calls.toString());
+    PdDatabaseMove move = movesOf("qits-stbroken").get(0);
+    assertEquals(PdDatabaseMoveState.ABORTED, move.state);
+    assertNull(move.targetCounts);
+  }
+
+  @Test
+  void aStreamWhoseCountsDifferAbortsBeforeTheSwitch() {
+    moves.streamForTest(true);
+    serversRunningIn("st-c");
+    claim("qits-stcount", "st-c", "db", "qits_stcount_old", "public");
+    driver.scriptDeclaredReplicas("st-c-qits-stcount", 1);
+    containers.script(
+        DatabaseContainers.STREAM,
+        shot ->
+            FakeDatabaseContainers.streamed(
+                FakeDatabaseContainers.MANIFEST, "public.items=2\npublic.flyway_schema_history=2"));
+
+    ResourceException aborted =
+        assertThrows(
+            ResourceException.class,
+            () ->
+                moves.beforeProvisioning(
+                    "qits-stcount",
+                    "st-c",
+                    null,
+                    DeploymentDriver.Exposure.PRIVATE,
+                    one("db", "qits_stcount")));
+
+    assertTrue(aborted.getMessage().contains("3 rows on the source and 2"), aborted.getMessage());
+    assertEquals("public", claimOf("qits-stcount", "st-c", "db").server);
+    PdDatabaseMove move = movesOf("qits-stcount").get(0);
+    assertEquals(PdDatabaseMoveState.ABORTED, move.state);
+    assertNotNull(move.targetCounts, "the disagreeing manifest is kept for the reader");
+    assertTrue(driver.calls().contains("scale:st-c-qits-stcount=1"), driver.calls().toString());
+  }
+
+  @Test
+  void theArtifactsMoveFitsWhenStreamedAndIsRefusedOnlyWhenTheOneCopyDoesNot() {
+    moves.streamForTest(true);
+    serversRunningIn("st-d");
+    claim("qits-stbig", "st-d", "db", "qits_stbig", "public");
+    driver.scriptDeclaredReplicas("st-d-qits-stbig", 1);
+    // The platform host: 31 GiB on disk, 150 GiB disk. Two copies would need 73.2 GiB; one needs
+    // 1.1 × 31 + 5 = 39.1 GiB.
+    containers.script("size", shot -> FakeDatabaseContainers.sized(31 * GIB));
+    containers.script("space", shot -> FakeDatabaseContainers.dataOnly("/dev/sda1", 150 * GIB, 21 * GIB));
+
+    ResourceException refused =
+        assertThrows(
+            ResourceException.class,
+            () ->
+                moves.beforeProvisioning(
+                    "qits-stbig", "st-d", null, DeploymentDriver.Exposure.PRIVATE, one("db", "qits_stbig")));
+    assertTrue(
+        refused.getMessage().contains("21.0 GiB free where the copy needs 39.1 GiB"), refused.getMessage());
+    assertEquals(List.of(), containers.shots(DatabaseContainers.STREAM), "refused before anything stopped");
+    assertTrue(driver.calls().stream().noneMatch(call -> call.startsWith("scale:")));
+
+    containers.reset();
+    containers.script("size", shot -> FakeDatabaseContainers.sized(31 * GIB));
+    containers.script("space", shot -> FakeDatabaseContainers.dataOnly("/dev/sda1", 150 * GIB, 40 * GIB));
+    moves.beforeProvisioning(
+        "qits-stbig", "st-d", null, DeploymentDriver.Exposure.PRIVATE, one("db", "qits_stbig"));
+    assertEquals("private", claimOf("qits-stbig", "st-d", "db").server);
+    assertEquals(List.of(), containers.createdVolumes());
   }
 }

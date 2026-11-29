@@ -53,6 +53,7 @@ class PdDatabaseMoveFlowTest {
     provisioner.reset();
     containers.reset();
     idp.reset();
+    databaseMoves.streamForTest(null);
   }
 
   /** A spec declaring one postgres resource {@code db} on its conventional database. */
@@ -201,9 +202,12 @@ class PdDatabaseMoveFlowTest {
     assertEquals(5L, moved.getLong("move.targetRows"));
     assertNotNull(moved.getString("move.dropAfter"));
     assertTrue(moved.getString("move.keptDatabase").startsWith(database + "_moved_"));
-    // Between the servers it is still a dump and a restore.
-    assertEquals(1, containers.shots("extract").size());
-    assertEquals(1, containers.shots("ingest").size());
+    // Between the servers it is a dump streamed into a restore (qits-2808): one container, on the
+    // source's network and the target's, and no volume.
+    assertEquals(1, containers.shots(DatabaseContainers.STREAM).size());
+    assertEquals(List.of(), containers.shots("extract"));
+    assertEquals(List.of(), containers.shots("ingest"));
+    assertEquals(List.of(), containers.createdVolumes());
     assertEquals(List.of(), containers.shots("rename"));
     assertNull(moved.get("note"));
     PdResource onPrivate = claim(application, environment);
@@ -258,6 +262,87 @@ class PdDatabaseMoveFlowTest {
     assertEquals("DEPLOYMENT", all.get(0).get("origin"));
     assertEquals("MOVED", all.get(0).get("state"));
     assertEquals("private", all.get(0).get("sourceServer"));
+  }
+
+  @Test
+  void bothKeepsThePublicDatabaseWarnsOnEveryDeployAndBothToPrivateMovesIt() throws Exception {
+    // qits-2819: `both` is public for database placement, so public → both and both → public move
+    // nothing, and both → private moves the claim as public → private does, streamed (qits-2808).
+    String token = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    String environment = "dbbo-" + token;
+    String environmentId = createDesignatedEnvironment(environment);
+    String application = "dbbo-app-" + token;
+    specs.script(application, declaring(DeploymentDriver.Exposure.PUBLIC));
+    driver.scriptRunningImage(environment + "-qits-oci-postgresql", "registry.example/qits/pg:1");
+    driver.scriptRunningImage(environment + "-qits-oci-postgresql-private", "registry.example/qits/pg:1");
+
+    release(application, "2026.101.120000");
+    assertEquals("public", claim(application, environment).server);
+    driver.scriptDeclaredReplicas(environment + "-" + application, 1);
+
+    specs.script(application, declaring(DeploymentDriver.Exposure.BOTH));
+    List<String> logs = logsOf(() -> releaseUnchecked(application, "2026.102.120000"));
+    assertEquals("ACTIVE", statuses(environmentId).get(0));
+    assertEquals("public", claim(application, environment).server, "public → both moves nothing");
+    assertEquals(0, containers.shots(DatabaseContainers.STREAM).size());
+    assertEquals(
+        DeploymentDriver.Exposure.BOTH,
+        driver.applied().get(driver.applied().size() - 1).exposure());
+    assertEquals(
+        1,
+        logs.stream()
+            .filter(line -> line.contains("transitional exposure both; remove before qits-2737 closes"))
+            .filter(line -> line.contains(application))
+            .count(),
+        logs.toString());
+
+    specs.script(application, declaring(DeploymentDriver.Exposure.PUBLIC));
+    release(application, "2026.103.120000");
+    assertEquals("public", claim(application, environment).server, "both → public moves nothing");
+    assertEquals(0, containers.shots(DatabaseContainers.STREAM).size());
+
+    specs.script(application, declaring(DeploymentDriver.Exposure.BOTH));
+    release(application, "2026.104.120000");
+    specs.script(application, declaring(DeploymentDriver.Exposure.PRIVATE));
+    release(application, "2026.105.120000");
+    assertEquals("ACTIVE", statuses(environmentId).get(0));
+    assertEquals("private", claim(application, environment).server, "both → private moves it");
+    assertEquals(1, containers.shots(DatabaseContainers.STREAM).size(), "streamed, one container");
+  }
+
+  private void releaseUnchecked(String application, String version) {
+    try {
+      release(application, version);
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static List<String> logsOf(Runnable body) {
+    List<String> lines = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+    java.util.logging.Logger logger =
+        java.util.logging.Logger.getLogger(DeployService.class.getName());
+    java.util.logging.Handler handler =
+        new java.util.logging.Handler() {
+          @Override
+          public void publish(java.util.logging.LogRecord record) {
+            lines.add(
+                record.getMessage() + " " + java.util.Arrays.toString(record.getParameters()));
+          }
+
+          @Override
+          public void flush() {}
+
+          @Override
+          public void close() {}
+        };
+    logger.addHandler(handler);
+    try {
+      body.run();
+    } finally {
+      logger.removeHandler(handler);
+    }
+    return List.copyOf(lines);
   }
 
   /** The URL the newest applied service spec was handed for its one resource. */
@@ -718,7 +803,7 @@ class PdDatabaseMoveFlowTest {
     String application = live[2];
     String database = claim(application, environment).databaseName;
     containers.script("size", shot -> FakeDatabaseContainers.sized(19 * GIB));
-    containers.script("space", shot -> FakeDatabaseContainers.oneFilesystem(42 * GIB));
+    containers.script("space", shot -> FakeDatabaseContainers.dataOnly("/dev/sda1", 150 * GIB, 22 * GIB));
 
     String id =
         // Between the servers: only a copy is measured (a same-server move is a rename, qits-2193).
@@ -730,10 +815,12 @@ class PdDatabaseMoveFlowTest {
     assertEquals("REFUSED", refused.getString("move.state"));
     String detail = refused.getString("move.detail");
     assertTrue(detail.contains("it is 19.0 GiB"), detail);
-    assertTrue(detail.contains("42.0 GiB free where the dump and the copy need 46.8 GiB"), detail);
+    // Streamed (qits-2808): one copy, 1.1 × 19 GiB + 5 GiB = 25.9 GiB, against 22 GiB free.
+    assertTrue(detail.contains("22.0 GiB free where the copy needs 25.9 GiB"), detail);
     assertEquals(19 * GIB, refused.getLong("move.sourceBytes"));
-    assertEquals(42 * GIB, refused.getLong("move.targetFreeBytes"));
-    assertEquals(42 * GIB, refused.getLong("move.volumeFreeBytes"));
+    assertEquals(22 * GIB, refused.getLong("move.targetFreeBytes"));
+    assertNull(refused.get("move.volumeFreeBytes"), "a stream has no volume to measure");
+    assertEquals(List.of(), containers.createdVolumes());
     // The deployment failed naming it, and nothing stopped: the service runs on the source.
     List<Map<String, Object>> rows =
         given()
@@ -748,13 +835,13 @@ class PdDatabaseMoveFlowTest {
     assertEquals("FAILED", rows.get(0).get("status"));
     assertTrue(String.valueOf(rows.get(0).get("detail")).contains("free space first"), rows.toString());
     assertTrue(driver.calls().stream().noneMatch(call -> call.startsWith("scale:")), driver.calls().toString());
-    assertTrue(containers.shots("extract").isEmpty());
+    assertTrue(containers.shots(DatabaseContainers.STREAM).isEmpty());
     assertEquals(database, claim(application, environment).databaseName);
     assertEquals("public", claim(application, environment).server);
   }
 
   @Test
-  void anAbortKillsTheRunningExtractAndTheServiceComesBackOnTheSource() throws Exception {
+  void anAbortKillsTheRunningStreamAndTheServiceComesBackOnTheSource() throws Exception {
     String[] live = liveApplication("dbab");
     String environment = live[0];
     String application = live[2];
@@ -762,7 +849,7 @@ class PdDatabaseMoveFlowTest {
     java.util.concurrent.CountDownLatch killed = new java.util.concurrent.CountDownLatch(1);
     containers.onKill(killed::countDown);
     containers.script(
-        "extract",
+        DatabaseContainers.STREAM,
         shot -> {
           try {
             killed.await(30, java.util.concurrent.TimeUnit.SECONDS);
@@ -776,8 +863,8 @@ class PdDatabaseMoveFlowTest {
         requestMove(Map.of("application", application, "server", "private"))
             .getString("move.id");
     long deadline = System.currentTimeMillis() + 15_000;
-    while (!"EXTRACTING".equals(move(id).getString("move.state"))) {
-      assertTrue(System.currentTimeMillis() < deadline, "the extract never started");
+    while (!"INGESTING".equals(move(id).getString("move.state"))) {
+      assertTrue(System.currentTimeMillis() < deadline, "the stream never started");
       Thread.sleep(50);
     }
 
@@ -791,7 +878,7 @@ class PdDatabaseMoveFlowTest {
             .extract()
             .jsonPath();
     assertEquals(id, asked.getString("move.id"));
-    assertEquals("EXTRACTING", asked.getString("move.state"));
+    assertEquals("INGESTING", asked.getString("move.state"));
     deployService.awaitIdle();
 
     JsonPath aborted = move(id);
@@ -801,7 +888,10 @@ class PdDatabaseMoveFlowTest {
     assertTrue(
         driver.calls().contains("scale:" + environment + "-" + application + "=1"),
         driver.calls().toString());
-    assertTrue(containers.shots("ingest").isEmpty(), "nothing was restored");
+    // The stream created the target, so the abort dropped it, as after a failed ingest.
+    assertTrue(
+        containers.shots("admin").stream().anyMatch(shot -> shot.script().contains("DROP DATABASE IF EXISTS " + database)),
+        "the target was dropped");
     assertEquals(database, claim(application, environment).databaseName);
     assertEquals("FAILED", statuses(live[1]).get(0));
 

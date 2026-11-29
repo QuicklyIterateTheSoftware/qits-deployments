@@ -20,9 +20,14 @@ import java.util.Map;
  * <p><b>Three rules every implementation keeps, and the domain relies on all three.</b>
  *
  * <ul>
- *   <li><b>Exactly one network.</b> {@link OneShot#network} is the container's whole membership —
- *       no join after the run, no second network, no private edge. A move between the two servers
- *       is therefore two containers, one on each side, sharing a volume rather than a network.
+ *   <li><b>Exactly one network</b>, with one exception. {@link OneShot#network} is the container's
+ *       whole membership — no join after the run, no second network, no private edge. The ONLY
+ *       container that joins two is a streamed database move's transient one ({@link
+ *       #runMoveStream}, qits-2808): it joins both postgres networks for the duration of the move,
+ *       and is removed when it ends. The owner's ruling of 2026-11-28: the one-network rule
+ *       (qits-2174) holds for services and everything else, and a short-lived move container is the
+ *       one exception. So that seam is specific to the move and is no general "second network"
+ *       option.
  *   <li><b>No secret in an argv.</b> {@link OneShot#secrets} reach the container's environment
  *       without their values ever being an element of the {@code docker run} command line or a log
  *       line; {@link OneShot#script} carries none and reads them from its environment.
@@ -98,6 +103,40 @@ public interface DatabaseContainers {
 
   /** Run the one-shot to its end, or to {@code timeout}, and remove the container either way. */
   Outcome run(OneShot shot, Duration timeout);
+
+  /** The purpose of a streamed move's one container — the only one {@link #runMoveStream} runs. */
+  String STREAM = "stream";
+
+  /**
+   * A streamed database move's one container (qits-2808): {@link #run}, except that it joins {@code
+   * targetNetwork} as well as {@link OneShot#network} — the source server's network and the target
+   * server's — so its script can pipe {@code pg_dump} on one into {@code pg_restore} on the other
+   * with no volume in between. The two memberships exist only while it runs; it is removed either
+   * way, like every one-shot.
+   *
+   * <p>The one exception to "exactly one network" (see the class javadoc), so it is held to its
+   * use: an implementation refuses — a failed {@link Outcome}, nothing started — a shot that is not
+   * a step of a move ({@link OneShot#moveId} null), whose purpose is not {@link #STREAM}, that
+   * mounts a volume, or whose {@code targetNetwork} is blank or the same as its network.
+   */
+  Outcome runMoveStream(OneShot shot, String targetNetwork, Duration timeout);
+
+  /** Why {@link #runMoveStream} refuses {@code shot}, or null — the rule both sides of the seam share. */
+  static String streamRefusal(OneShot shot, String targetNetwork) {
+    if (shot.moveId() == null) {
+      return "a container joins two networks only as a step of a database move";
+    }
+    if (!STREAM.equals(shot.purpose())) {
+      return "only a streamed move's own container joins two networks, not a " + shot.purpose();
+    }
+    if (shot.volume() != null) {
+      return "a streamed move's container mounts no volume";
+    }
+    if (targetNetwork == null || targetNetwork.isBlank() || targetNetwork.equals(shot.network())) {
+      return "a streamed move's container joins two different networks";
+    }
+    return null;
+  }
 
   /** Create the named volume a move's two containers share. Creating one that exists is a no-op. */
   boolean createVolume(String volume);

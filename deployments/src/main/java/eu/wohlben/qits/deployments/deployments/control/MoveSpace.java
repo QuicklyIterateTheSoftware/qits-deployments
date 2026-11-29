@@ -23,6 +23,11 @@ import java.util.Map;
  * qits.deployments.database-move.space-reserve} free ({@code 5G} shipped). Two readings whose {@code
  * df} device and total size are equal are ONE filesystem, and its copies are summed; the sum runs over
  * every move of the batch, so two same-server moves need room for both.
+ *
+ * <p><b>A streamed move counts one copy</b> (qits-2808): its {@code pg_dump} is piped straight into
+ * {@code pg_restore}, so nothing but the restored database is written — {@code factor × size} in the
+ * target's data directory, plus the reserve. Its {@link Measured#volume} is null, and no volume
+ * exists to measure.
  */
 final class MoveSpace {
 
@@ -38,9 +43,24 @@ final class MoveSpace {
 
   /**
    * What was measured for one move: the source's size, the target data directory's filesystem and
-   * the move volume's. Any of them null when that measure failed.
+   * the move volume's. Any of them null when that measure failed — and the volume always null for a
+   * streamed move, which has none.
    */
-  record Measured(Long sourceBytes, DatabaseScripts.Filesystem data, DatabaseScripts.Filesystem volume) {
+  record Measured(
+      Long sourceBytes,
+      DatabaseScripts.Filesystem data,
+      DatabaseScripts.Filesystem volume,
+      boolean streamed) {
+
+    /** A volume copy's reading — or a rename in place's, all null. */
+    Measured(Long sourceBytes, DatabaseScripts.Filesystem data, DatabaseScripts.Filesystem volume) {
+      this(sourceBytes, data, volume, false);
+    }
+
+    /** A streamed move's reading (qits-2808): the size and the target's data directory, no volume. */
+    static Measured streamed(Long sourceBytes, DatabaseScripts.Filesystem data) {
+      return new Measured(sourceBytes, data, null, true);
+    }
 
     Long targetFreeBytes() {
       return data == null ? null : data.freeBytes();
@@ -60,6 +80,10 @@ final class MoveSpace {
     for (Move move : batch) {
       Measured measured = move.measured();
       long copy = copyBytes(measured.sourceBytes(), factor);
+      if (measured.streamed()) {
+        usage(usage, measured.data(), Role.DATA).add(move, copy, false);
+        continue;
+      }
       boolean shared = measured.data().sameAs(measured.volume());
       usage(usage, measured.volume(), shared ? Role.BOTH : Role.VOLUME).add(move, copy, true);
       usage(usage, measured.data(), shared ? Role.BOTH : Role.DATA).add(move, copy, false);
@@ -98,6 +122,13 @@ final class MoveSpace {
   static String describe(Measured measured, double factor, long reserve) {
     long copy = copyBytes(measured.sourceBytes(), factor);
     String size = human(measured.sourceBytes());
+    if (measured.streamed()) {
+      return size
+          + ", streamed with no dump; the target's data directory has "
+          + human(measured.data().freeBytes())
+          + " free and needs "
+          + human(copy + reserve);
+    }
     if (measured.data().sameAs(measured.volume())) {
       return size
           + "; the target's filesystem has "

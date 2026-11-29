@@ -33,7 +33,10 @@ import org.jboss.logging.Logger;
  * <ul>
  *   <li>{@link ContainerSpec} is the container — the image, the ONE {@code network} (never an extra
  *       network, never a private edge), the named volume, the environment and {@code sh -c <script>}
- *       as the entrypoint;
+ *       as the entrypoint. The one container that joins a second network is a streamed move's
+ *       ({@link #runMoveStream}, qits-2808): {@link DockerArgv#create}, {@link
+ *       DockerArgv#networkConnect} to the target's network, then {@link DockerArgv#start} — never
+ *       {@code extraNetworks}, and only for a shot the seam's {@code streamRefusal} lets through;
  *   <li>{@link DockerArgv} renders it ({@link DockerArgv#run} under {@link LifecyclePolicy#ephemeral},
  *       so no restart policy), and renders the {@code logs}, {@code rm} and {@code volume} calls
  *       around it;
@@ -162,6 +165,11 @@ public class DockerDatabaseContainers implements DatabaseContainers {
           DatabaseContainers.redact("docker run failed: " + started.output(), secrets),
           started.timedOut());
     }
+    return awaitEnd(name, secrets, timeout);
+  }
+
+  /** {@code docker wait}, then the logs and the {@code rm} — the end of every one-shot. */
+  private Outcome awaitEnd(String name, Map<String, String> secrets, Duration timeout) {
     ContainerProcess.Result waited = call(DockerArgv.wait(runtime, name), Map.of(), timeout);
     String output = logs(name);
     remove(name);
@@ -177,10 +185,78 @@ public class DockerDatabaseContainers implements DatabaseContainers {
   }
 
   /**
+   * A streamed move's one container (qits-2808), on the source's network and the target's: {@link
+   * DockerArgv#create} of the same spec {@link #run} renders, {@link DockerArgv#networkConnect} onto
+   * {@code targetNetwork} BEFORE its first process runs (a {@code run -d} would race the join), then
+   * {@link DockerArgv#start}, and the end every one-shot has. The seam's rule refuses anything but a
+   * move's {@link DatabaseContainers#STREAM} shot.
+   */
+  @Override
+  public Outcome runMoveStream(OneShot shot, String targetNetwork, Duration timeout) {
+    String refusal = DatabaseContainers.streamRefusal(shot, targetNetwork);
+    if (refusal != null) {
+      return new Outcome(-1, "refused the container: " + refusal, false);
+    }
+    String name = containerName(shot.purpose());
+    List<String> argv;
+    List<String> connect;
+    try {
+      argv = withheld(createArgv(shot, name), shot.secrets().keySet());
+      connect = DockerArgv.networkConnect(runtime, targetNetwork, name);
+    } catch (RuntimeException refused) {
+      return new Outcome(-1, "refused the container: " + refused.getMessage(), false);
+    }
+    Map<String, String> secrets = shot.secrets();
+    LOG.infof(
+        "Starting the streamed move container %s from %s on %s and %s, for the move's duration only",
+        name,
+        shot.image(),
+        shot.network(),
+        targetNetwork);
+    ContainerProcess.Result created = call(argv, cliEnvironment(secrets), START_TIMEOUT);
+    if (created.exitCode() != 0 || created.timedOut()) {
+      remove(name);
+      return new Outcome(
+          -1,
+          DatabaseContainers.redact("docker create failed: " + created.output(), secrets),
+          created.timedOut());
+    }
+    ContainerProcess.Result joined = call(connect, Map.of(), CALL_TIMEOUT);
+    if (joined.exitCode() != 0 || joined.timedOut()) {
+      remove(name);
+      return new Outcome(
+          -1,
+          DatabaseContainers.redact(
+              "docker network connect " + targetNetwork + " failed: " + joined.output(), secrets),
+          joined.timedOut());
+    }
+    ContainerProcess.Result started = call(DockerArgv.start(runtime, name), Map.of(), START_TIMEOUT);
+    if (started.exitCode() != 0 || started.timedOut()) {
+      remove(name);
+      return new Outcome(
+          -1,
+          DatabaseContainers.redact("docker start failed: " + started.output(), secrets),
+          started.timedOut());
+    }
+    return awaitEnd(name, secrets, timeout);
+  }
+
+  /** {@link #runArgv} as a {@code docker create}: the same spec, made and not started. */
+  List<String> createArgv(OneShot shot, String name) {
+    return DockerArgv.create(
+        runtime, NAMESPACE, name, spec(shot), labels(shot, name), LifecyclePolicy.ephemeral(null));
+  }
+
+  /**
    * The library's {@code docker run} for this one-shot. Package-private for the argv test: exactly
    * one {@code --network}, no {@code --network-add}, and the secrets present only by key.
    */
   List<String> runArgv(OneShot shot, String name) {
+    return DockerArgv.run(
+        runtime, NAMESPACE, name, spec(shot), labels(shot, name), LifecyclePolicy.ephemeral(null));
+  }
+
+  private static ContainerSpec spec(OneShot shot) {
     ContainerSpec.Builder spec =
         ContainerSpec.builder(shot.image())
             .network(shot.network())
@@ -193,13 +269,16 @@ public class DockerDatabaseContainers implements DatabaseContainers {
     }
     shot.environment().forEach(spec::env);
     shot.secrets().forEach(spec::env);
+    return spec.build();
+  }
+
+  private static Map<String, String> labels(OneShot shot, String name) {
     Map<String, String> labels =
         new LinkedHashMap<>(NAMESPACE.forContainer(OWNER, shot.purpose(), name, name, INSTANCE));
     if (shot.moveId() != null) {
       labels.put(MOVE_LABEL, shot.moveId());
     }
-    return DockerArgv.run(
-        runtime, NAMESPACE, name, spec.build(), labels, LifecyclePolicy.ephemeral(null));
+    return labels;
   }
 
   /**

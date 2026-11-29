@@ -92,6 +92,83 @@ class DockerDatabaseContainersTest {
     assertTrue(calls.get(1).environment().isEmpty(), "only the run is handed the secrets");
   }
 
+  private static DatabaseContainers.OneShot streamShot(String purpose, String volume, String moveId) {
+    return new DatabaseContainers.OneShot(
+        purpose,
+        "registry.example/qits/qits-oci-postgresql:2026.1.1",
+        "qits-net",
+        volume,
+        Map.of("QITS_SOURCE_HOST", "dev-qits-oci-postgresql", "QITS_TARGET_HOST", "dev-qits-oci-postgresql-private"),
+        Map.of("PGPASSWORD", ADMIN_PASSWORD, "QITS_ROLE_PASSWORD", ROLE_PASSWORD),
+        "set -eu\npg_dump -Fc | pg_restore\n",
+        moveId);
+  }
+
+  @Test
+  void aStreamedMoveIsCreatedJoinedToTheTargetsNetworkThenStartedAndCarriesNoPassword() {
+    DockerDatabaseContainers containers =
+        containers(new ContainerProcess.Result(0, "0\n", false, false), "done\n");
+
+    DatabaseContainers.Outcome outcome =
+        containers.runMoveStream(
+            streamShot(DatabaseContainers.STREAM, null, "move-1"), "qits-private", Duration.ofMinutes(1));
+
+    assertTrue(outcome.ok(), outcome.toString());
+    List<String> verbs = calls.stream().map(call -> call.argv().get(1)).toList();
+    assertEquals(List.of("create", "network", "start", "wait", "logs", "rm"), verbs);
+    List<String> create = calls.get(0).argv();
+    // created on the source's network alone, and joined to the target's before its first process
+    assertEquals(1, Collections.frequency(create, "--network"), create.toString());
+    assertEquals("qits-net", create.get(create.indexOf("--network") + 1));
+    List<String> connect = calls.get(1).argv();
+    assertEquals(List.of("docker", "network", "connect", "qits-private"), connect.subList(0, 4));
+    String name = connect.get(4);
+    assertTrue(name.startsWith("qits-dbmove-stream-"), name);
+    assertEquals(List.of("docker", "start", name), calls.get(2).argv());
+    assertTrue(create.stream().noneMatch(element -> element.contains(ADMIN_PASSWORD)), create.toString());
+    assertTrue(create.stream().noneMatch(element -> element.contains(ROLE_PASSWORD)), create.toString());
+    assertTrue(containsPair(create, "-e", "PGPASSWORD"), create.toString());
+    assertEquals(ADMIN_PASSWORD, calls.get(0).environment().get("PGPASSWORD"));
+    assertTrue(create.stream().anyMatch(element -> element.endsWith("=move-1")), "the move's label");
+  }
+
+  @Test
+  void onlyAMovesStreamContainerMayJoinASecondNetwork() {
+    DockerDatabaseContainers containers =
+        containers(new ContainerProcess.Result(0, "0\n", false, false), "done\n");
+    Duration minute = Duration.ofMinutes(1);
+
+    assertFalse(containers.runMoveStream(streamShot("ingest", null, "move-1"), "qits-private", minute).ok());
+    assertFalse(containers.runMoveStream(streamShot(DatabaseContainers.STREAM, null, null), "qits-private", minute).ok());
+    assertFalse(
+        containers.runMoveStream(streamShot(DatabaseContainers.STREAM, "qits-dbmove-x", "move-1"), "qits-private", minute).ok());
+    assertFalse(containers.runMoveStream(streamShot(DatabaseContainers.STREAM, null, "move-1"), "qits-net", minute).ok());
+    assertEquals(List.of(), calls, "nothing reached docker");
+  }
+
+  @Test
+  void aStreamWhoseJoinFailsIsRemovedAndNeverStarted() {
+    DockerDatabaseContainers containers = new DockerDatabaseContainers();
+    containers.runtime = "docker";
+    containers.outputMaxChars = 65536;
+    containers.dockerConfigDir = Optional.empty();
+    containers.scriptCli(
+        (argv, environment, timeout) -> {
+          calls.add(new Call(argv, environment));
+          return "network".equals(argv.get(1))
+              ? new ContainerProcess.Result(1, "network qits-private not found", false, false)
+              : new ContainerProcess.Result(0, "", false, false);
+        });
+
+    DatabaseContainers.Outcome outcome =
+        containers.runMoveStream(
+            streamShot(DatabaseContainers.STREAM, null, "move-1"), "qits-private", Duration.ofMinutes(1));
+
+    assertFalse(outcome.ok());
+    assertTrue(outcome.output().contains("network connect qits-private failed"), outcome.output());
+    assertEquals(List.of("create", "network", "rm"), calls.stream().map(call -> call.argv().get(1)).toList());
+  }
+
   @Test
   void theExitCodeIsTheScriptsAndTheOutputIsRedacted() {
     DockerDatabaseContainers containers =

@@ -70,13 +70,14 @@ import org.jboss.logging.Logger;
  *   <li><b>Stop.</b> The service holding the claim is scaled to zero ({@link DeploymentDriver#scale})
  *       and waited for until no task of it is left running; the source is closed to new connections
  *       and the rest are terminated.
- *   <li><b>Extract.</b> A container on the SOURCE server's network only, with a fresh volume {@code
- *       qits-dbmove-<id>}: {@code pg_dump -Fc} into it, and an exact {@code count(*)} of every table
- *       into a manifest beside it.
- *   <li><b>Ingest.</b> A container on the TARGET server's network only, with the same volume: the
+ *   <li><b>Extract and ingest, streamed</b> ({@link #streamCopy}, qits-2808, the default): ONE
+ *       transient container on BOTH servers' networks counts every table of the source, makes the
  *       target role with the claim's stored password (the service's credential does not change) and
- *       the target database owned by it, {@code pg_restore --no-owner --role=<role>}, the same
- *       manifest of the target.
+ *       the target database owned by it, pipes {@code pg_dump -Fc} into {@code pg_restore --no-owner
+ *       --role=<role>}, and counts the target. No volume. With {@value #STREAM_KEY} {@code false},
+ *       the volume copy of qits-2175 ({@link #copy}): an <b>extract</b> container on the SOURCE
+ *       network only dumps into a fresh volume {@code qits-dbmove-<id>} with the manifest beside it,
+ *       and an <b>ingest</b> container on the TARGET network only restores from it.
  *   <li><b>Compare.</b> The same tables and the same count in each, or the move ABORTS: the target is
  *       dropped, the source re-opened, the service scaled back up on data nothing touched, and the
  *       deployment fails naming the first table that differed.
@@ -93,10 +94,12 @@ import org.jboss.logging.Logger;
  * no copy ({@code kept_database} and {@code drop_after} null), and an abort renames it back. A dump
  * and a restore stay for a move between the servers.
  *
- * <p><b>Every container joins exactly ONE network</b> — the server's own — so a move between the
- * servers is two containers that share a volume rather than one container that spans two networks,
- * and a move between two names on one server runs both on that one network. See {@link
- * DatabaseContainers} for the seam's other two rules: no secret in an argv, redacted output.
+ * <p><b>Every container joins exactly one network, except a database move's transient container,
+ * which joins both postgres networks for the duration of the move</b> (the owner's ruling of
+ * 2026-11-28; {@link DatabaseContainers#runMoveStream} is that one exception and refuses anything
+ * else). Every other one-shot here — size, space, admin, rename, the volume copy's two — is on its
+ * server's network alone. See {@link DatabaseContainers} for the seam's other two rules: no secret in
+ * an argv, redacted output.
  *
  * <p><b>The moves of one deployment are one batch</b>: the service is stopped once, every database is
  * copied and verified, and only then does any claim switch. An application with two databases that
@@ -112,9 +115,10 @@ import org.jboss.logging.Logger;
  * not a leftover of an earlier copy's kept source (qits-2251, {@link #targetRole} — such a leftover
  * is taken over instead) — and a batch whose copies do not FIT (qits-2243, {@link
  * MoveSpace}). Only a move between the servers copies, so only it is measured: the source's {@code
- * pg_database_size}, the free space of the target's data directory (its own {@code df}) and of the
- * move's volume, each copy counting as {@code space-factor × size}, every filesystem keeping {@code
- * space-reserve} free; a measure that fails refuses too. The row records the three readings either
+ * pg_database_size}, the free space of the target's data directory (its own {@code df}) and — for the
+ * volume copy only — of the move's volume, each copy counting as {@code space-factor × size}, every
+ * filesystem keeping {@code space-reserve} free. A streamed move writes one copy, so it counts one;
+ * a measure that fails refuses too. The row records the three readings either
  * way — null for a rename in place, which needs no space.
  *
  * <p><b>An operator may abort a move that is running</b> ({@link #abort}, qits-2243) — up to its
@@ -201,6 +205,30 @@ public class DatabaseMoves {
   /** What every filesystem a move writes to keeps free on top ({@link MoveSpace#parseSize}). */
   @ConfigProperty(name = MoveSpace.RESERVE_KEY)
   String spaceReserve;
+
+  public static final String STREAM_KEY = "qits.deployments.database-move.stream";
+
+  /**
+   * Whether a move between the servers STREAMS (qits-2808, {@code true} shipped): one container on
+   * both postgres networks pipes {@code pg_dump} into {@code pg_restore}, with no volume and one
+   * copy's worth of space. {@code false} is the volume copy of qits-2175 — two containers, one per
+   * network, a dump on disk in between — kept as the way back should a stream misbehave.
+   */
+  @ConfigProperty(name = STREAM_KEY)
+  boolean stream;
+
+  /** The suite's switch between the two copies; null is {@link #stream} as configured. */
+  private volatile Boolean streamOverride;
+
+  /** Package-private, a method rather than a field write — the CDI client proxy reason. */
+  void streamForTest(Boolean streamed) {
+    this.streamOverride = streamed;
+  }
+
+  private boolean streams() {
+    Boolean override = streamOverride;
+    return override != null ? override : stream;
+  }
 
   /**
    * The aborts asked for and not yet acted on: move id → who asked (qits-2243). Memory on purpose — a
@@ -931,11 +959,12 @@ public class DatabaseMoves {
         measured.add(new MoveSpace.Measured(null, null, null));
         continue;
       }
-      String volume = VOLUME_PREFIX + move.id();
+      boolean streamed = streams();
+      String volume = streamed ? null : VOLUME_PREFIX + move.id();
       Long size = null;
       DatabaseScripts.Filesystem data = null;
       DatabaseScripts.Filesystem onVolume = null;
-      if (!containers.createVolume(volume)) {
+      if (!streamed && !containers.createVolume(volume)) {
         failure = "could not create the volume " + volume + " for the move of "
             + where(move.sourceServer(), move.sourceDatabase()) + ", so nothing was moved";
       } else {
@@ -968,18 +997,21 @@ public class DatabaseMoves {
                         admin.image(move.targetServer(), move.environmentName()),
                         volume,
                         Map.of(),
-                        DatabaseScripts.space()),
+                        streamed ? DatabaseScripts.spaceData() : DatabaseScripts.space()),
                     ContainerResourceProvisioner.TIMEOUT);
             if (spaced.ok()) {
               data = DatabaseScripts.filesystem(spaced.output(), DatabaseScripts.DATA_DF_MARKER);
-              onVolume = DatabaseScripts.filesystem(spaced.output(), DatabaseScripts.VOLUME_DF_MARKER);
+              onVolume =
+                  streamed
+                      ? null
+                      : DatabaseScripts.filesystem(spaced.output(), DatabaseScripts.VOLUME_DF_MARKER);
             }
-            if (data == null || onVolume == null) {
+            if (data == null || (!streamed && onVolume == null)) {
               failure =
                   "could not measure the free space of "
                       + (data == null ? "the " + move.targetServer().wire() + " postgres' data directory" : "")
-                      + (data == null && onVolume == null ? " and of " : "")
-                      + (onVolume == null ? "the volume " + volume : "")
+                      + (data == null && !streamed && onVolume == null ? " and of " : "")
+                      + (!streamed && onVolume == null ? "the volume " + volume : "")
                       + ", so nothing was moved: "
                       + tail(spaced.output());
             }
@@ -988,7 +1020,8 @@ public class DatabaseMoves {
           failure = unreachable.getMessage() + ", so nothing was moved";
         }
       }
-      measured.add(new MoveSpace.Measured(size, data, onVolume));
+      measured.add(
+          streamed ? MoveSpace.Measured.streamed(size, data) : new MoveSpace.Measured(size, data, onVolume));
       if (failure != null) {
         break;
       }
@@ -1010,7 +1043,7 @@ public class DatabaseMoves {
     }
     if (failure != null) {
       for (int i = 0; i < planned.size(); i++) {
-        if (i < measured.size() && !planned.get(i).inPlace()) {
+        if (i < measured.size() && !planned.get(i).inPlace() && !measured.get(i).streamed()) {
           containers.removeVolume(VOLUME_PREFIX + planned.get(i).id());
         }
         recordRefusal(planned.get(i), failure, batch, i < measured.size() ? measured.get(i) : null);
@@ -1081,7 +1114,11 @@ public class DatabaseMoves {
           if (move.inPlace()) {
             renameInPlace(move, ids.get(i), ids);
           } else {
-            copy(move, ids.get(i), ids);
+            if (measured.get(i).streamed()) {
+              streamCopy(move, ids.get(i), ids);
+            } else {
+              copy(move, ids.get(i), ids);
+            }
           }
         }
         // The last moment an abort is honoured: from here on the claims switch.
@@ -1417,6 +1454,89 @@ public class DatabaseMoves {
     String targetJson = write(target);
     update(id, row -> row.targetCounts = targetJson);
 
+    String difference = DatabaseScripts.firstDifference(source, target);
+    if (difference != null) {
+      throw new MoveFailure(
+          "the copy of "
+              + where(move.sourceServer(), move.sourceDatabase())
+              + " does not match: "
+              + difference);
+    }
+    update(id, row -> row.state = PdDatabaseMoveState.VERIFIED);
+  }
+
+  /**
+   * {@link #copy}, streamed (qits-2808): ONE container on both servers' networks — the only
+   * container that ever joins two, {@link DatabaseContainers#runMoveStream} — counts the source,
+   * makes the target, pipes {@code pg_dump -Fc} into {@code pg_restore} and counts the target
+   * ({@link DatabaseScripts#stream}). No volume, no dump on disk.
+   *
+   * <p>The row is {@code INGESTING} for the whole run, because the target is created inside it: a
+   * failure at ANY point — the dump, the restore, a broken pipe between them, the deadline, an
+   * operator's abort — is then a failed ingest, and {@link #abortBatch} drops the target, re-opens
+   * the source and scales the service back, exactly as for the volume copy. The compare is the
+   * volume copy's, over the two manifests the container printed.
+   *
+   * <p>Its deadline is twice {@code timeout}: the budget the extract and the ingest had between
+   * them, now spent by one container.
+   */
+  private void streamCopy(Planned move, String id, List<String> batch) {
+    checkAborted(batch);
+    String image;
+    try {
+      // The source server's image, as in the volume copy: pg_dump never older than what it reads.
+      image = admin.image(move.sourceServer(), move.environmentName());
+    } catch (ResourceException unreachable) {
+      throw new MoveFailure(unreachable.getMessage());
+    }
+    update(id, row -> row.state = PdDatabaseMoveState.INGESTING);
+    DatabaseContainers.OneShot onSource =
+        admin.shot(
+            DatabaseContainers.STREAM,
+            move.sourceServer(),
+            move.environmentName(),
+            image,
+            null,
+            Map.of(DatabaseScripts.ROLE_PASSWORD, move.claim().password()),
+            DatabaseScripts.stream(
+                move.sourceDatabase(), move.targetDatabase(), move.targetDatabase(), leftover(move)));
+    Map<String, String> environment = new LinkedHashMap<>(onSource.environment());
+    environment.put(DatabaseScripts.SOURCE_HOST, move.sourceServer().host(move.environmentName()));
+    environment.put(DatabaseScripts.TARGET_HOST, move.targetServer().host(move.environmentName()));
+    DatabaseContainers.OneShot shot =
+        new DatabaseContainers.OneShot(
+            onSource.purpose(),
+            onSource.image(),
+            onSource.network(),
+            null,
+            environment,
+            onSource.secrets(),
+            onSource.script(),
+            id);
+    DatabaseContainers.Outcome streamed =
+        containers.runMoveStream(shot, admin.network(move.targetServer()), timeout.multipliedBy(2));
+    checkAborted(batch);
+    Map<String, Long> source = streamed.ok() ? DatabaseScripts.sourceManifest(streamed.output()) : null;
+    Map<String, Long> target = streamed.ok() ? DatabaseScripts.manifest(streamed.output()) : null;
+    if (source == null || target == null) {
+      throw new MoveFailure(
+          "the streamed copy of "
+              + where(move.sourceServer(), move.sourceDatabase())
+              + " into "
+              + where(move.targetServer(), move.targetDatabase())
+              + " failed ("
+              + verdict(streamed)
+              + "): "
+              + tail(streamed.output()));
+    }
+    String sourceJson = write(source);
+    String targetJson = write(target);
+    update(
+        id,
+        row -> {
+          row.sourceCounts = sourceJson;
+          row.targetCounts = targetJson;
+        });
     String difference = DatabaseScripts.firstDifference(source, target);
     if (difference != null) {
       throw new MoveFailure(
