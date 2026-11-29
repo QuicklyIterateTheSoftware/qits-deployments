@@ -309,6 +309,12 @@ deployment — until `POST /deployments/api/deployment-requests/{id}/approve` (t
 `qits:agent`) queues it. An absent key is "not held", forever, and a version already approved in a
 tier is not held there again.
 
+**A held deploy is on the board (qits-2803).** For each held request that is still the newest release of
+its application, qits-deployments files an OPEN issue at qits-projects as `qits:system`. The issue names
+the application, version, tier, release request, who held it and the approve command, and is related to
+the request's work item. The issue resolves with a one-line reason once the request is approved,
+declined or superseded by a newer release.
+
 **The application is named after the repository's NAME.** The git host's repository key is an opaque
 storage UUID; the public identity is `(projectId, repoName)`, and the name is what the image tag
 `qits/<name>:<sha>`, the wire alias, the container name, the provisioned database and the rollback
