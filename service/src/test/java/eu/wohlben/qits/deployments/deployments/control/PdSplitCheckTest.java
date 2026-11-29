@@ -102,9 +102,9 @@ class PdSplitCheckTest {
     assertEquals(
         List.of(
             new FakePublicEdgeProbe.Probe(
-                "idp.qits." + DOMAIN, "sc-docs.qits." + DOMAIN, "/sc-docs/q/health/ready"),
+                "node." + DOMAIN, "sc-docs.qits." + DOMAIN, "/sc-docs/q/health/ready"),
             new FakePublicEdgeProbe.Probe(
-                "idp.qits." + DOMAIN, "sc-stt.qits." + DOMAIN, "/sc-stt/q/health/ready")),
+                "node." + DOMAIN, "sc-stt.qits." + DOMAIN, "/sc-stt/q/health/ready")),
         probe.probes(),
         "the private table's apps only, never the public one");
     assertEquals(
