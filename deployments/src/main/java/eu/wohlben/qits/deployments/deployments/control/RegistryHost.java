@@ -7,7 +7,8 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 /**
  * The OCI registry host the docker daemon pulls and pushes through, derived from the platform's
  * one domain rather than configured as a value of its own — {@code registry.qits.<domain>}, the
- * public edge vhost qits-ci publishes a release's image to. {@code qits.artifacts.registry-host}
+ * host qits-ci publishes a release's image to, served by the private edge only since qits-2747 (the
+ * platform host's dockerd reaches it through its qits0 tunnel, qits-2777). {@code qits.artifacts.registry-host}
  * used to configure this directly and is retired: a configured value is how a loopback machine
  * name ({@code registry.dev.localhost:8080}) ended up qualifying an image reference, as so many
  * times before, so there is nothing left to configure here.

@@ -1596,6 +1596,28 @@ class DatabaseMovesTest {
   }
 
   @Test
+  void theShippedStreamDeadlineCoversTheLargestDatabaseAtTheSlowestMeasuredRate() {
+    // qits-2747: qits_artifacts, about 19 GB, the largest database to move. The slowest move
+    // measured, qits_mirror on 2026-11-28, ran at about 7.6 MB/s end to end (1.76 GB in 3m52s), so
+    // 20 GB takes about 44 minutes. The stream must be given that with room to spare, because a
+    // deadline that runs out aborts the move only after the whole outage.
+    moves.streamForTest(true);
+    serversRunningIn("st-d");
+    claim("qits-stdeadline", "st-d", "db", "qits_stdeadline", "public");
+    driver.scriptDeclaredReplicas("st-d-qits-stdeadline", 1);
+
+    moves.beforeProvisioning(
+        "qits-stdeadline", "st-d", null, DeploymentDriver.Exposure.PRIVATE, one("db", "qits_stdeadline"));
+
+    List<Duration> deadlines = containers.streamTimeouts();
+    assertEquals(1, deadlines.size());
+    Duration needed = Duration.ofSeconds(20_000_000_000L / 7_600_000L);
+    assertTrue(
+        deadlines.get(0).compareTo(needed.multipliedBy(2)) >= 0,
+        "the stream's deadline " + deadlines.get(0) + " leaves less than twice " + needed);
+  }
+
+  @Test
   void aBrokenStreamAbortsLikeAFailedIngestAndLeavesTheSourceServing() {
     moves.streamForTest(true);
     serversRunningIn("st-b");
