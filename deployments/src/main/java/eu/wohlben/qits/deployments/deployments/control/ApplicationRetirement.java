@@ -20,6 +20,7 @@ import eu.wohlben.qits.deployments.environments.error.BadGatewayException;
 import eu.wohlben.qits.deployments.environments.error.BadRequestException;
 import eu.wohlben.qits.deployments.environments.error.ConflictException;
 import eu.wohlben.qits.deployments.environments.error.NotFoundException;
+import eu.wohlben.qits.id.Ids;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -28,7 +29,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.UUID;
 import org.jboss.logging.Logger;
 
 /**
@@ -334,7 +334,7 @@ public class ApplicationRetirement {
       List<ArtifactPurge.RemovedArtifact> removed,
       String failureDetail) {
     PdDecommission row = new PdDecommission();
-    row.id = UUID.randomUUID();
+    row.id = Ids.newId();
     row.applicationName = retired.applicationName();
     row.environmentId = retired.environmentId();
     row.actor = actor;

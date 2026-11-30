@@ -9,6 +9,7 @@ import eu.wohlben.qits.containers.driver.spec.LifecyclePolicy;
 import eu.wohlben.qits.containers.driver.spec.VolumeSpec;
 import eu.wohlben.qits.deployments.deployments.control.DatabaseContainers;
 import eu.wohlben.qits.deployments.deployments.control.DockerCredentialFile;
+import eu.wohlben.qits.id.RandomUuid;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -88,7 +89,13 @@ public class DockerDatabaseContainers implements DatabaseContainers {
   static final String MOVE_LABEL = NAMESPACE.key("move");
 
   /** Which process started a container — a diagnostic label, never a filter anything acts on. */
-  private static final String INSTANCE = "pd-" + UUID.randomUUID().toString().substring(0, 8);
+  private static final String INSTANCE = instanceLabel();
+
+  /** {@code pd-<8 hex>}: only a prefix is kept, and a v7's leading digits are its clock. */
+  @RandomUuid(reason = "only an 8-hex prefix is kept")
+  private static String instanceLabel() {
+    return "pd-" + UUID.randomUUID().toString().substring(0, 8);
+  }
 
   /** How long the {@code docker run -d} itself may take — creating a container, not running it. */
   private static final Duration START_TIMEOUT = Duration.ofSeconds(60);
@@ -487,6 +494,7 @@ public class DockerDatabaseContainers implements DatabaseContainers {
   }
 
   /** {@code qits-dbmove-<purpose>-<12 hex>}: greppable on the host, unique per run. */
+  @RandomUuid(reason = "only a 12-hex prefix is kept, and a v7's prefix is its clock")
   static String containerName(String purpose) {
     return "qits-dbmove-"
         + purpose

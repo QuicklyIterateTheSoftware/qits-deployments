@@ -26,6 +26,7 @@ import eu.wohlben.qits.deployments.events.DeploymentQueued;
 import eu.wohlben.qits.deployments.events.DeploymentRequestDeclined;
 import eu.wohlben.qits.deployments.events.DeploymentStarted;
 import eu.wohlben.qits.deployments.events.NavigationEntry;
+import eu.wohlben.qits.id.Ids;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.runtime.LaunchMode;
 import io.quarkus.runtime.StartupEvent;
@@ -3207,7 +3208,7 @@ public class DeployService implements ReleaseAnnouncements {
         .run(
             () -> {
               PdDeployment rejected = new PdDeployment();
-              rejected.id = UUID.randomUUID().toString();
+              rejected.id = Ids.newId().toString();
               // See queue(): the stamp finds no scope on this thread, so the cause is set here.
               rejected.causationId = causationId;
               rejected.applicationName = applicationName;
@@ -3458,7 +3459,7 @@ public class DeployService implements ReleaseAnnouncements {
   private PdDeploymentRequest persistRequest(
       Release release, String applicationName, String environmentId) {
     PdDeploymentRequest request = new PdDeploymentRequest();
-    request.id = UUID.randomUUID().toString();
+    request.id = Ids.newId().toString();
     // Set EXPLICITLY, for the reason every row this component writes on the worker is: the
     // CausationStamp listener reads a ThreadLocal the queue hop already left behind.
     request.causationId = release.causationId();
@@ -3484,7 +3485,7 @@ public class DeployService implements ReleaseAnnouncements {
   /** One {@code QUEUED} row. Inside {@link #queue}'s transaction, never on its own. */
   private Queued persistQueued(Release release, Target target) {
     PdDeployment deployment = new PdDeployment();
-    deployment.id = UUID.randomUUID().toString();
+    deployment.id = Ids.newId().toString();
     // The generic causation column, set EXPLICITLY. This runs on pd-deploy-worker, behind the
     // queue hop the intake made: CausationScope does not follow work, so CausationStamp would read
     // null here and record a decision nobody made. An author-set value is what the stamp yields to.

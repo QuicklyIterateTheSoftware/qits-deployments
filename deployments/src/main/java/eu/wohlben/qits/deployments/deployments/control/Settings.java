@@ -6,6 +6,7 @@ import eu.wohlben.qits.deployments.deployments.persistence.PdSettingRepository;
 import eu.wohlben.qits.deployments.environments.control.PdIdentifiers;
 import eu.wohlben.qits.deployments.environments.error.BadRequestException;
 import eu.wohlben.qits.deployments.environments.error.NotFoundException;
+import eu.wohlben.qits.id.Ids;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -13,7 +14,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.regex.Pattern;
 import org.jboss.logging.Logger;
 
@@ -81,7 +81,7 @@ public class Settings {
                           .orElseGet(
                               () -> {
                                 PdSetting fresh = new PdSetting();
-                                fresh.id = UUID.randomUUID().toString();
+                                fresh.id = Ids.newId().toString();
                                 fresh.applicationName = app;
                                 fresh.environmentName = env;
                                 fresh.settingKey = settingKey;
@@ -188,7 +188,7 @@ public class Settings {
                   continue;
                 }
                 PdSetting row = new PdSetting();
-                row.id = UUID.randomUUID().toString();
+                row.id = Ids.newId().toString();
                 row.applicationName = applicationName;
                 row.environmentName = env;
                 row.settingKey = predecessor.settingKey;

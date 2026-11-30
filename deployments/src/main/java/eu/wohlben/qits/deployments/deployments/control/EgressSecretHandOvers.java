@@ -11,6 +11,7 @@ import eu.wohlben.qits.deployments.environments.control.EnvironmentService;
 import eu.wohlben.qits.deployments.environments.entity.PdEnvironment;
 import eu.wohlben.qits.deployments.environments.error.ConflictException;
 import eu.wohlben.qits.deployments.environments.error.NotFoundException;
+import eu.wohlben.qits.id.Ids;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -21,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jboss.logging.Logger;
 
@@ -199,7 +199,7 @@ public class EgressSecretHandOvers {
                       .isPresent();
               if (!kept) {
                 PdSetting target = new PdSetting();
-                target.id = UUID.randomUUID().toString();
+                target.id = Ids.newId().toString();
                 target.applicationName = handOver.toApplication();
                 target.environmentName = tier;
                 target.settingKey = handOver.toKey();

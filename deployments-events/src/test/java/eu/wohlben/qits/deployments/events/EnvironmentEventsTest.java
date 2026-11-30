@@ -65,7 +65,7 @@ class EnvironmentEventsTest {
     EnvironmentCreated event = aCreated();
 
     UUID first = event.eventId();
-    assertEquals(4, first.version(), "the idempotency key must be random, not derived");
+    assertEquals(7, first.version(), "the idempotency key is minted (v7), not derived");
     assertSame(first, event.eventId());
     assertNotEquals(first, aCreated().eventId());
   }
@@ -154,6 +154,6 @@ class EnvironmentEventsTest {
     // must not become a null idempotency key.
     EnvironmentCreated bound =
         CanonicalJson.payloadTo(CanonicalJson.payload(aCreated()), EnvironmentCreated.class);
-    assertEquals(4, bound.eventId().version());
+    assertEquals(7, bound.eventId().version());
   }
 }

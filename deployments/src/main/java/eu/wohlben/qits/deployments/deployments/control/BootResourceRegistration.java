@@ -3,6 +3,7 @@ package eu.wohlben.qits.deployments.deployments.control;
 import eu.wohlben.qits.deployments.deployments.entity.PdResource;
 import eu.wohlben.qits.deployments.deployments.persistence.PdResourceRepository;
 import eu.wohlben.qits.deployments.environments.control.EnvironmentService;
+import eu.wohlben.qits.id.Ids;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.runtime.LaunchMode;
 import io.quarkus.runtime.StartupEvent;
@@ -13,7 +14,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.UUID;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.jboss.logging.Logger;
 
@@ -186,7 +186,7 @@ public class BootResourceRegistration {
                   resources.findOne(APPLICATION, environmentName, IDP_RESOURCE_NAME);
               PdResource resource = existing.orElseGet(PdResource::new);
               if (existing.isEmpty()) {
-                resource.id = UUID.randomUUID().toString();
+                resource.id = Ids.newId().toString();
                 resource.applicationName = APPLICATION;
                 resource.environmentName = environmentName;
                 resource.resourceName = IDP_RESOURCE_NAME;
@@ -289,7 +289,7 @@ public class BootResourceRegistration {
                   resources.findOne(APPLICATION, environmentName, resourceName);
               PdResource resource = existing.orElseGet(PdResource::new);
               if (existing.isEmpty()) {
-                resource.id = UUID.randomUUID().toString();
+                resource.id = Ids.newId().toString();
                 resource.applicationName = APPLICATION;
                 resource.environmentName = environmentName;
                 resource.resourceName = resourceName;

@@ -6,6 +6,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.junit.ArchTests;
 import eu.wohlben.qits.archrules.CausationRowRules;
 import eu.wohlben.qits.archrules.HttpClientRules;
+import eu.wohlben.qits.archrules.IdRules;
 
 /**
  * The platform's shared ArchUnit rules over this component's classes. Today that is the
@@ -35,4 +36,7 @@ class ArchRulesTest {
   @ArchTest static final ArchTests CAUSATION = ArchTests.in(CausationRowRules.class);
 
   @ArchTest static final ArchTests HTTP_CLIENTS = ArchTests.in(HttpClientRules.class);
+
+  /** New ids are UUIDv7 (qits-2910): {@code UUID.randomUUID()} only under {@code @RandomUuid}. */
+  @ArchTest static final ArchTests IDS = ArchTests.in(IdRules.class);
 }

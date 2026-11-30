@@ -3,6 +3,7 @@ package eu.wohlben.qits.deployments.deployments.control;
 import eu.wohlben.qits.db.DbRetry;
 import eu.wohlben.qits.deployments.deployments.entity.PdOwedRelease;
 import eu.wohlben.qits.deployments.deployments.persistence.PdOwedReleaseRepository;
+import eu.wohlben.qits.id.Ids;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Instant;
@@ -151,7 +152,7 @@ public class ReleaseAcceptance {
    * This process, for the life of this process. See the class javadoc: it is the re-drive predicate,
    * and it is an instance field so a native image cannot bake one value into every container.
    */
-  private final String instanceId = UUID.randomUUID().toString();
+  private final String instanceId = Ids.newId().toString();
 
   public String instanceId() {
     return instanceId;
@@ -176,7 +177,7 @@ public class ReleaseAcceptance {
           PdOwedRelease row = owed.findByEventId(acceptance.eventId()).orElse(null);
           if (row == null) {
             row = new PdOwedRelease();
-            row.id = UUID.randomUUID().toString();
+            row.id = Ids.newId().toString();
             row.eventId = acceptance.eventId();
             row.acceptedAt = Instant.now();
             row.applicationName = acceptance.applicationName();

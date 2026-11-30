@@ -37,6 +37,11 @@
 
     <dependencies>
         <dependency>
+            <!-- Ids.newId() mints every new id as a UUIDv7 (qits-2910). -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-id-core</artifactId>
+        </dependency>
+        <dependency>
             <!-- /<segment>/q/health/ready — the readiness endpoint this service's own health gate
                  curls on every container it starts; the deployment convention every service
                  answers, this one included. -->

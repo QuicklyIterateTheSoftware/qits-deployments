@@ -5,6 +5,7 @@ import eu.wohlben.qits.deployments.deployments.entity.PdResource;
 import eu.wohlben.qits.deployments.deployments.persistence.PdResourceRepository;
 import eu.wohlben.qits.deployments.environments.control.PdIdentifiers;
 import eu.wohlben.qits.deployments.environments.control.PdNetworks;
+import eu.wohlben.qits.id.Ids;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -16,7 +17,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
@@ -646,7 +646,7 @@ public class ResourceProvisioning {
                   resources.findOne(applicationName, environmentName, name);
               PdResource row = existing.orElseGet(PdResource::new);
               if (existing.isEmpty()) {
-                row.id = UUID.randomUUID().toString();
+                row.id = Ids.newId().toString();
                 row.applicationName = applicationName;
                 row.environmentName = environmentName;
                 row.resourceName = name;
@@ -1029,7 +1029,7 @@ public class ResourceProvisioning {
         resources.findOne(applicationName, environmentName, IDP_RESOURCE_NAME);
     PdResource row = existing.orElseGet(PdResource::new);
     if (existing.isEmpty()) {
-      row.id = UUID.randomUUID().toString();
+      row.id = Ids.newId().toString();
       row.applicationName = applicationName;
       row.environmentName = environmentName;
       row.resourceName = IDP_RESOURCE_NAME;
