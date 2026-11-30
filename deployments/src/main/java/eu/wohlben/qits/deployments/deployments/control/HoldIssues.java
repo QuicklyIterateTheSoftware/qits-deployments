@@ -15,6 +15,7 @@ import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import jakarta.interceptor.Interceptor;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -174,7 +175,8 @@ public class HoldIssues {
           desk.open(
               row.projectId,
               title(row, tier),
-              description(row, hold == null ? null : hold.holder()),
+              description(
+                  row, hold == null ? null : hold.holder(), hold == null ? null : hold.reason()),
               hold == null ? null : hold.workItem());
     } catch (RuntimeException e) {
       LOG.warnf(
@@ -230,22 +232,47 @@ public class HoldIssues {
   }
 
   /**
-   * Who held it, on which release request, and the two answers, within qits-projects' 280
-   * characters: the holder is what gives way when the rest is long.
+   * Who held it, why, on which release request, and the two answers, within qits-projects' 280
+   * characters. The reason the hold was given is quoted (qits-2806), and an issue without one says
+   * none was given. When that is too long the wording compacts first, then the holder gives way, and
+   * last the reason is cut short with an ellipsis: the approve command always stays whole.
    */
-  static String description(PdDeploymentRequest row, String holder) {
+  static String description(PdDeploymentRequest row, String holder, String reason) {
     String request = row.releaseRequestQualifiedId == null ? "The release" : row.releaseRequestQualifiedId;
-    String tail =
-        " for a person's approval; nothing deploys until then. Approve: qits deployments requests"
-            + " approve --request "
-            + row.id
-            + " (or decline).";
+    String answers =
+        " Approve: qits deployments requests approve --request " + row.id + " (or decline).";
     String who = holder == null || holder.isBlank() ? "" : " by " + oneLine(holder);
-    String text = request + " was held" + who + tail;
-    if (text.length() > DESCRIPTION_LIMIT) {
-      text = request + " was held" + tail;
+    String why = reason == null || reason.isBlank() ? null : oneLine(reason);
+    List<String> candidates = new ArrayList<>();
+    candidates.add(
+        request
+            + " was held"
+            + who
+            + " for a person's approval"
+            + (why == null ? "; no reason was given" : ": \"" + why + "\"")
+            + ". Nothing deploys until then."
+            + answers);
+    String compactWhy = why == null ? "; no reason given." : ": \"" + why + "\".";
+    candidates.add(request + " held" + who + compactWhy + answers);
+    candidates.add(request + " held" + compactWhy + answers);
+    for (String candidate : candidates) {
+      if (candidate.length() <= DESCRIPTION_LIMIT) {
+        return candidate;
+      }
     }
-    return text.length() > DESCRIPTION_LIMIT ? text.substring(0, DESCRIPTION_LIMIT) : text;
+    if (why != null) {
+      int room = DESCRIPTION_LIMIT - (request + " held: \"…\"." + answers).length();
+      if (room > 0) {
+        return request + " held: \"" + why.substring(0, room).strip() + "…\"." + answers;
+      }
+    }
+    String last = candidates.get(candidates.size() - 1);
+    return last.length() > DESCRIPTION_LIMIT ? last.substring(0, DESCRIPTION_LIMIT) : last;
+  }
+
+  /** {@link #description(PdDeploymentRequest, String, String)} of a hold with no reason given. */
+  static String description(PdDeploymentRequest row, String holder) {
+    return description(row, holder, null);
   }
 
   /**

@@ -2563,8 +2563,10 @@ rows written before that.)
     bearer, `qits:system`). It does this for every held request with no `hold_issue` (V28) that is
     still `ReleaseTips.isTip`. The issue is titled `Deploy held: <app>@<version> in <tier>`. Its
     description, at most 280 characters, names the release request, who held it
-    (`deployHoldBy`, read off `GET …/release-requests/{qid}`) and `qits deployments requests
-    approve --request <id>`. It is related to the request's first work item. The issue is
+    (`deployHoldBy`, read off `GET …/release-requests/{qid}`), why (`deployHoldReason`, quoted, or
+    "no reason was given"; qits-2806 — an older qits-projects sends none, which reads as none) and
+    `qits deployments requests approve --request <id>`. Too long, the wording compacts, then the
+    holder goes, then the reason is cut with `…`; the approve command always stays whole. It is related to the request's first work item. The issue is
     resolved with a one-line reason, and `hold_issue_resolved_at` is stamped, once the request is
     approved, declined, settled otherwise, or no longer the tip ("Superseded by …"). The pass
     reads only the rows: `queue`, `approve` and `decline` nudge it after they commit, a tick

@@ -44,7 +44,13 @@ public class FakeHoldIssueDesk implements HoldIssueDesk {
 
   /** The release request {@code qualifiedId} was held by {@code holder} for {@code workItem}. */
   public synchronized void releaseRequest(String qualifiedId, String holder, String workItem) {
-    holds.put(qualifiedId, new Held(holder, workItem));
+    releaseRequest(qualifiedId, holder, workItem, null);
+  }
+
+  /** The same, the hold given {@code reason} (qits-2806), or none for null. */
+  public synchronized void releaseRequest(
+      String qualifiedId, String holder, String workItem, String reason) {
+    holds.put(qualifiedId, new Held(holder, workItem, reason));
   }
 
   /** Every call throws with this message, until reset or cleared (null). */

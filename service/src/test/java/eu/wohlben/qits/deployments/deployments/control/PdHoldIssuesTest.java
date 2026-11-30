@@ -173,6 +173,65 @@ public class PdHoldIssuesTest {
     assertNotNull(issueFor(held));
   }
 
+  /** qits-2806: the reason the hold was given is quoted, and an issue without one says so. */
+  @Test
+  public void theIssueQuotesTheReasonTheHoldWasGiven() {
+    createEntryTier("issue-reason");
+    String qid = "issue-reason-service-rr-4";
+    desk.releaseRequest(qid, "developer", "qits-2806", "Waiting for the owner to try it first.");
+
+    release("issue-reason-app", NEWER, true, qid);
+    PdDeploymentRequest held = newestRequest("issue-reason-app");
+    holdIssues.sweep();
+
+    String description = issueFor(held).description();
+    assertTrue(
+        description.startsWith(
+            qid
+                + " was held by developer for a person's approval: \"Waiting for the owner to try"
+                + " it first.\""),
+        description);
+    assertTrue(description.contains("approve --request " + held.id), description);
+    assertTrue(description.length() <= HoldIssues.DESCRIPTION_LIMIT, description);
+  }
+
+  /** A hold with no reason, from a qits-projects that sends none or a holder who gave none. */
+  @Test
+  public void anIssueWithoutAReasonSaysNoneWasGiven() {
+    createEntryTier("issue-no-reason");
+    String qid = "issue-no-reason-service-rr-2";
+    desk.releaseRequest(qid, "developer", "qits-2806");
+
+    release("issue-no-reason-app", NEWER, true, qid);
+    PdDeploymentRequest held = newestRequest("issue-no-reason-app");
+    holdIssues.sweep();
+
+    String description = issueFor(held).description();
+    assertTrue(
+        description.startsWith(
+            qid + " was held by developer for a person's approval; no reason was given."),
+        description);
+  }
+
+  /** The longest reason qits-projects takes, with a long holder: the holder gives way first. */
+  @Test
+  public void aLongReasonKeepsTheApproveCommandWhole() {
+    PdDeploymentRequest row = new PdDeploymentRequest();
+    row.id = UUID.randomUUID().toString();
+    row.releaseRequestQualifiedId = "qits-platform-access-monorepo-rr-1234";
+    String reason = "r".repeat(120);
+
+    String text = HoldIssues.description(row, "tok-project-agent-qits-developer", reason);
+    assertTrue(text.length() <= HoldIssues.DESCRIPTION_LIMIT, text);
+    assertTrue(text.contains(reason), text);
+    assertTrue(text.endsWith("approve --request " + row.id + " (or decline)."), text);
+
+    String cut = HoldIssues.description(row, "developer", "r".repeat(300));
+    assertTrue(cut.length() <= HoldIssues.DESCRIPTION_LIMIT, cut);
+    assertTrue(cut.contains("r…\""), cut);
+    assertTrue(cut.endsWith("approve --request " + row.id + " (or decline)."), cut);
+  }
+
   @Test
   public void theDescriptionDropsTheHolderBeforeItOutgrowsTheLimit() {
     PdDeploymentRequest row = new PdDeploymentRequest();

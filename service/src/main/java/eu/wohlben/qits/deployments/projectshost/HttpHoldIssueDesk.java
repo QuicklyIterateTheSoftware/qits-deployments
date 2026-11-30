@@ -27,6 +27,7 @@ import org.jboss.logging.Logger;
  *
  * <pre>
  * GET  &lt;url&gt;/repositories/{repoId}/release-requests/{qualifiedId} → request.deployHoldBy,
+ *                                                                  request.deployHoldReason,
  *                                                                  request.items[].workItem.qualifiedId
  * POST &lt;url&gt;/work                         {archetype: ISSUE, …}  → qualifiedId
  * POST &lt;url&gt;/work/{qualifiedId}/status    {target: RESOLVED, reason}
@@ -94,7 +95,10 @@ public class HttpHoldIssueDesk implements HoldIssueDesk {
         break;
       }
     }
-    return Optional.of(new Held(text(request, "deployHoldBy"), workItem));
+    // deployHoldReason is qits-2806's: a qits-projects older than it sends none, which reads as no
+    // reason given.
+    return Optional.of(
+        new Held(text(request, "deployHoldBy"), workItem, text(request, "deployHoldReason")));
   }
 
   @Override
