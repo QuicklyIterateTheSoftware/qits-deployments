@@ -1,6 +1,7 @@
 package eu.wohlben.qits.deployments.events;
 
 import eu.wohlben.qits.eventstream.QitsEvent;
+import eu.wohlben.qits.id.Ids;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -82,7 +83,7 @@ public record DeploymentActive(
   public DeploymentActive {
     exposure = exposure == null || exposure.isBlank() ? PUBLIC : exposure;
     if (eventId == null) {
-      eventId = UUID.randomUUID();
+      eventId = Ids.newId();
     }
     navigation = navigation == null ? List.of() : List.copyOf(navigation);
     endpoints = endpoints == null ? List.of() : List.copyOf(endpoints);

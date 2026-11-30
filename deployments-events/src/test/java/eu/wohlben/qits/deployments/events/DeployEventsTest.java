@@ -96,7 +96,7 @@ class DeployEventsTest {
     DeploymentQueued event = aQueued();
 
     UUID first = event.eventId();
-    assertEquals(4, first.version(), "the idempotency key must be random, not derived");
+    assertEquals(7, first.version(), "the idempotency key is minted (v7), not derived");
     assertSame(first, event.eventId());
     // Two deployments of the same facts are two occurrences and must not collide on one id.
     assertNotEquals(first, aQueued().eventId());

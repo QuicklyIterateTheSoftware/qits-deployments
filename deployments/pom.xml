@@ -31,6 +31,11 @@
 
     <dependencies>
         <dependency>
+            <!-- Ids.newId() mints every new id as a UUIDv7 (qits-2910). -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-id-core</artifactId>
+        </dependency>
+        <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>qits-platform-deployments-environments</artifactId>
         </dependency>
