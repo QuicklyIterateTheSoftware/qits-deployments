@@ -32,7 +32,8 @@ public record DeploymentStarted(
     String version,
     String commitSha,
     String runId,
-    Instant startedAt)
+    Instant startedAt,
+    String projectId)
     implements QitsEvent {
 
   public DeploymentStarted {
@@ -61,6 +62,49 @@ public record DeploymentStarted(
         commitSha,
         runId,
         startedAt);
+  }
+
+  /** The shape before {@code projectId}, identity included: an event that names no project. */
+  public DeploymentStarted(
+      UUID eventId,
+      String deploymentId,
+      String applicationName,
+      String environmentId,
+      String environmentName,
+      String version,
+      String commitSha,
+      String runId,
+      Instant startedAt) {
+    this(
+        eventId,
+        deploymentId,
+        applicationName,
+        environmentId,
+        environmentName,
+        version,
+        commitSha,
+        runId,
+        startedAt,
+        null);
+  }
+
+  /**
+   * This event with the project slug of the application it concerns (qits-2907): the payload's
+   * {@code projectId}, which the events store filters by ({@code attr=projectid=<slug>}). Null
+   * leaves it out of the payload.
+   */
+  public DeploymentStarted withProjectId(String projectId) {
+    return new DeploymentStarted(
+        eventId,
+        deploymentId,
+        applicationName,
+        environmentId,
+        environmentName,
+        version,
+        commitSha,
+        runId,
+        startedAt,
+        projectId);
   }
 
   @Override

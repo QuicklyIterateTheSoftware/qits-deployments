@@ -264,6 +264,9 @@ public class DeployService implements ReleaseAnnouncements {
    */
   @Inject Instance<DeployAnnouncer> announcers;
 
+  /** The project slug every deployment event names (qits-2907). */
+  @Inject ProjectSlugs projectSlugs;
+
   /** The OCI registry host images are pulled and pushed through — derived, never configured. */
   @Inject RegistryHost registryHost;
 
@@ -1258,7 +1261,8 @@ public class DeployService implements ReleaseAnnouncements {
                     liveExposure(row.containerName()).routing().wire(),
                     // A row records no variant; an adopted deployment is announced as the
                     // application it is, which is all the edges read.
-                    null),
+                    null)
+                    .withProjectId(projectSlugs.ofApplication(row.applicationName())),
                 row.causationId()));
   }
 
@@ -5588,7 +5592,8 @@ public class DeployService implements ReleaseAnnouncements {
                     release.version(),
                     release.commitSha(),
                     release.runId(),
-                    row.queuedAt()),
+                    row.queuedAt())
+                    .withProjectId(projectSlugs.ofApplication(row.target().applicationName())),
                 release.causationId()));
   }
 
@@ -5605,7 +5610,8 @@ public class DeployService implements ReleaseAnnouncements {
                     plan.version(),
                     plan.commitSha(),
                     plan.runId(),
-                    plan.startedAt()),
+                    plan.startedAt())
+                    .withProjectId(projectSlugs.ofApplication(plan.applicationName())),
                 plan.cause()));
   }
 
@@ -5630,7 +5636,8 @@ public class DeployService implements ReleaseAnnouncements {
                     plan.endpoints(),
                     // Its routing class: `both` is announced `public` (qits-2819).
                     plan.exposure().routing().wire(),
-                    plan.variant()),
+                    plan.variant())
+                    .withProjectId(projectSlugs.ofApplication(plan.applicationName())),
                 plan.cause()));
   }
 
@@ -5713,7 +5720,8 @@ public class DeployService implements ReleaseAnnouncements {
                     List.of(),
                     List.of(),
                     exposure,
-                    null),
+                    null)
+                    .withProjectId(projectSlugs.ofApplication(applicationName)),
                 cause));
   }
 
@@ -5738,7 +5746,8 @@ public class DeployService implements ReleaseAnnouncements {
                     status.name(),
                     detail,
                     finished.finishedAt(),
-                    target.variant()),
+                    target.variant())
+                    .withProjectId(projectSlugs.ofApplication(target.applicationName())),
                 finished.cause()));
   }
 
@@ -6039,7 +6048,10 @@ public class DeployService implements ReleaseAnnouncements {
     for (Declined row : declined) {
       announce(
           row.event().deploymentRequestId(),
-          announcer -> announcer.onDeclined(row.event(), row.cause()));
+          announcer ->
+              announcer.onDeclined(
+                  row.event().withProjectId(projectSlugs.ofApplication(row.event().appName())),
+                  row.cause()));
     }
     holdIssues.nudge();
     return QuarkusTransaction.requiringNew()

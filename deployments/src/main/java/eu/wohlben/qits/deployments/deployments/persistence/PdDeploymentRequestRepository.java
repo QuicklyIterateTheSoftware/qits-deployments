@@ -26,6 +26,25 @@ public class PdDeploymentRequestRepository
   }
 
   /**
+   * The project the application was last released from (qits-2907): the {@code projectId} of its
+   * newest request that names one, as its {@code SoftwareRelease} carried it. Empty for an
+   * application no request ever named a project for — a hand-announced or bootstrapped one.
+   */
+  public Optional<String> latestProjectIdOf(String applicationName) {
+    return getEntityManager()
+        .createQuery(
+            "select r.projectId from PdDeploymentRequest r"
+                + " where r.applicationName = :applicationName and r.projectId is not null"
+                + " order by r.seq desc",
+            String.class)
+        .setParameter("applicationName", applicationName)
+        .setMaxResults(1)
+        .getResultList()
+        .stream()
+        .findFirst();
+  }
+
+  /**
    * One tier's requests across every application asked for in it, newest-first — the read surface's
    * listing, and the platform plane's requests are in it for the reason its deployments are: a
    * platform service is deployed into the main environment and its request names that tier.

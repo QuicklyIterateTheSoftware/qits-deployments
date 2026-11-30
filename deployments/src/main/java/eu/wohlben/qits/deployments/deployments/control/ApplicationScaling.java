@@ -280,6 +280,9 @@ public class ApplicationScaling {
   @Inject SpecSource specs;
   @Inject Instance<DeployAnnouncer> announcers;
 
+  /** The project slug the rollback event names (qits-2907). */
+  @Inject ProjectSlugs projectSlugs;
+
   /**
    * What the rollback door queued: the place, the version serving it when the request was accepted
    * ({@code fromVersion}), the one asked for ({@code toVersion}), and {@code deploymentId} — the
@@ -381,7 +384,8 @@ public class ApplicationScaling {
             actor,
             why,
             plan.fromDeploymentId(),
-            Instant.now());
+            Instant.now())
+            .withProjectId(projectSlugs.ofApplication(application));
     worker.enqueueOperation(
         "Rolling " + application + " in " + plan.tier() + " back to " + plan.target().version(),
         () ->

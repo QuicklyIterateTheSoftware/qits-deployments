@@ -73,7 +73,8 @@ public record DeploymentActive(
     List<NavigationEntry> navigation,
     List<DeploymentEndpoint> endpoints,
     String exposure,
-    String variant)
+    String variant,
+    String projectId)
     implements QitsEvent {
 
   /** What a frame that names no exposure means: every frame recorded before the field existed. */
@@ -278,6 +279,70 @@ public record DeploymentActive(
         endpoints,
         null,
         null);
+  }
+
+  /** The shape before {@code projectId}, identity included: an event that names no project. */
+  public DeploymentActive(
+      UUID eventId,
+      String deploymentId,
+      String applicationName,
+      String environmentId,
+      String environmentName,
+      String version,
+      String commitSha,
+      String runId,
+      String containerName,
+      Instant finishedAt,
+      String browserHost,
+      String apiDocsPath,
+      List<NavigationEntry> navigation,
+      List<DeploymentEndpoint> endpoints,
+      String exposure,
+      String variant) {
+    this(
+        eventId,
+        deploymentId,
+        applicationName,
+        environmentId,
+        environmentName,
+        version,
+        commitSha,
+        runId,
+        containerName,
+        finishedAt,
+        browserHost,
+        apiDocsPath,
+        navigation,
+        endpoints,
+        exposure,
+        variant,
+        null);
+  }
+
+  /**
+   * This event with the project slug of the application it concerns (qits-2907): the payload's
+   * {@code projectId}, which the events store filters by ({@code attr=projectid=<slug>}). Null
+   * leaves it out of the payload.
+   */
+  public DeploymentActive withProjectId(String projectId) {
+    return new DeploymentActive(
+        eventId,
+        deploymentId,
+        applicationName,
+        environmentId,
+        environmentName,
+        version,
+        commitSha,
+        runId,
+        containerName,
+        finishedAt,
+        browserHost,
+        apiDocsPath,
+        navigation,
+        endpoints,
+        exposure,
+        variant,
+        projectId);
   }
 
   @Override
