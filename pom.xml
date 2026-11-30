@@ -104,7 +104,7 @@
         <!-- The recording service mocks the story ITs boot against (the generic MockService plus
              idp.MockIdp), published by qits-integrations-quarkus beside qits-auth-core,
              qits-arch-rules and qits-db-core above. -->
-        <qits.service-mock.version>2026.1130.203044</qits.service-mock.version>
+        <qits.service-mock.version>2026.1130.221817</qits.service-mock.version>
         <!-- pact-jvm, for this repository's consumer pacts (service/src/test/.../pacts/) and for
              verifying the pacts its own consumers hold (.../contracts/): the version every provider
              on the estate verifies with, so a pact is read the same way at both ends. -->
