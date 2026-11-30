@@ -113,8 +113,8 @@
         <qits.githost-golden-masters.version>2026.1109.41303</qits.githost-golden-masters.version>
         <qits.artifacts-golden-masters.version>2026.1124.154841</qits.artifacts-golden-masters.version>
         <qits.edge-golden-masters.version>2026.1115.212737</qits.edge-golden-masters.version>
-        <qits.egress-golden-masters.version>2026.1126.60653</qits.egress-golden-masters.version>
-        <qits.projects-golden-masters.version>2026.1128.215603</qits.projects-golden-masters.version>
+        <qits.egress-golden-masters.version>2026.1130.155946</qits.egress-golden-masters.version>
+        <qits.projects-golden-masters.version>2026.1130.200048</qits.projects-golden-masters.version>
         <!-- THE CONSUMER PACTS ConsumerPactVerificationTest verifies (qits-1149): one jar per consumer
              that commits `pacts/<consumer>_qits-deployments-service.json`, test scope. Exact pins;
              qits-maintenance bumps each when its consumer releases a changed pact. -->
