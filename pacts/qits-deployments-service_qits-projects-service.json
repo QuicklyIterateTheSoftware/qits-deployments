@@ -459,6 +459,7 @@
           "content": {
             "request": {
               "deployHoldBy": "dana.weber",
+              "deployHoldReason": "Waiting for the owner to try it first.",
               "items": [
                 {
                   "workItem": {
@@ -479,6 +480,14 @@
         "matchingRules": {
           "body": {
             "$.request.deployHoldBy": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.request.deployHoldReason": {
               "combine": "AND",
               "matchers": [
                 {

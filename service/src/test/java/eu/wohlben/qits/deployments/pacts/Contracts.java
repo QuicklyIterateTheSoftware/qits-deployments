@@ -641,12 +641,15 @@ public final class Contracts {
                           .asText(),
                       ProjectDirectories.at(url + "/projects/api")
                           .repositoryName(recorded.params().get("repositoryId")))),
-          // Who held the released request, and the first work item it carries.
+          // Who held the released request, why (qits-2806), and the first work item it carries.
           Check.of(
               HttpHoldIssueDesk.class,
               "releaseRequest",
               holdIssueRow(A_RELEASED_REQUEST_HELD_FOR_A_TICKET, "getReleaseRequest")
-                  .consumes("request.deployHoldBy", "request.items[].workItem.qualifiedId")
+                  .consumes(
+                      "request.deployHoldBy",
+                      "request.deployHoldReason",
+                      "request.items[].workItem.qualifiedId")
                   .anyLength("request.items"),
               (url, recorded) -> {
                 HoldIssueDesk.Held held =
@@ -656,6 +659,13 @@ public final class Contracts {
                             recorded.params().get("requestQualifiedId"))
                         .orElseThrow(() -> new AssertionError("the request is read"));
                 assertNotNull(held.holder(), "deployHoldBy");
+                assertEquals(
+                    PROJECTS_MASTERS
+                        .json(A_RELEASED_REQUEST_HELD_FOR_A_TICKET, "getReleaseRequest")
+                        .path("request")
+                        .path("deployHoldReason")
+                        .asText(),
+                    held.reason());
                 assertEquals(recorded.params().get("qualifiedId"), held.workItem());
               }),
           // The issue, filed as qits:system and related to that work item.
