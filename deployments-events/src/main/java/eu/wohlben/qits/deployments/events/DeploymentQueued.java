@@ -1,6 +1,7 @@
 package eu.wohlben.qits.deployments.events;
 
 import eu.wohlben.qits.eventstream.QitsEvent;
+import eu.wohlben.qits.id.Ids;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -39,6 +40,11 @@ import java.util.UUID;
  *       against nothing — a reader takes it to qits-ci. Null is the ORDINARY answer now: a {@code
  *       SoftwareRelease} carries no run id, so only a manual replay through the HTTP door supplies
  *       one.
+ *   <li>{@code projectId} is <b>the slug of the project whose repository the application is
+ *       released from</b> (qits-2907), the key and value the events store filters a project's
+ *       events by ({@code attr=projectid=<slug>}). Every deployment event carries it, the declined
+ *       and rollback ones too. It is NULL, and absent from the payload, for an application no
+ *       deployment request ever named a project for — a hand-announced or platform-bootstrapped one.
  * </ul>
  *
  * <p><b>The version arrived when releases became the trigger, and it replaced the sha as the
@@ -66,12 +72,13 @@ public record DeploymentQueued(
     String version,
     String commitSha,
     String runId,
-    Instant queuedAt)
+    Instant queuedAt,
+    String projectId)
     implements QitsEvent {
 
   public DeploymentQueued {
     if (eventId == null) {
-      eventId = UUID.randomUUID();
+      eventId = Ids.newId();
     }
   }
 
@@ -95,6 +102,49 @@ public record DeploymentQueued(
         commitSha,
         runId,
         queuedAt);
+  }
+
+  /** The shape before {@code projectId}, identity included: an event that names no project. */
+  public DeploymentQueued(
+      UUID eventId,
+      String deploymentId,
+      String applicationName,
+      String environmentId,
+      String environmentName,
+      String version,
+      String commitSha,
+      String runId,
+      Instant queuedAt) {
+    this(
+        eventId,
+        deploymentId,
+        applicationName,
+        environmentId,
+        environmentName,
+        version,
+        commitSha,
+        runId,
+        queuedAt,
+        null);
+  }
+
+  /**
+   * This event with the project slug of the application it concerns (qits-2907): the payload's
+   * {@code projectId}, which the events store filters by ({@code attr=projectid=<slug>}). Null
+   * leaves it out of the payload.
+   */
+  public DeploymentQueued withProjectId(String projectId) {
+    return new DeploymentQueued(
+        eventId,
+        deploymentId,
+        applicationName,
+        environmentId,
+        environmentName,
+        version,
+        commitSha,
+        runId,
+        queuedAt,
+        projectId);
   }
 
   @Override

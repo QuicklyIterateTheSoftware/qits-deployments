@@ -9,6 +9,7 @@ import eu.wohlben.qits.deployments.environments.error.NotFoundException;
 import eu.wohlben.qits.deployments.environments.persistence.PdEnvironmentRepository;
 import eu.wohlben.qits.deployments.environments.persistence.PdServiceLinkRepository;
 import eu.wohlben.qits.deployments.environments.persistence.PdServiceRepository;
+import eu.wohlben.qits.id.Ids;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -162,7 +163,7 @@ public class ServiceCatalog {
               boolean created = service == null;
               if (created) {
                 service = new PdService();
-                service.id = UUID.randomUUID().toString();
+                service.id = Ids.newId().toString();
                 service.name = name;
                 // Only on the insert, and only ever the insert: the column answers "which event
                 // put this service in the catalogue", and every later upsert is an update of a row
@@ -185,7 +186,7 @@ public class ServiceCatalog {
                         .orElseThrow(
                             () -> new NotFoundException("No such environment: " + environmentId));
                 PdServiceLink link = new PdServiceLink();
-                link.id = UUID.randomUUID().toString();
+                link.id = Ids.newId().toString();
                 link.service = service;
                 link.environment = environment;
                 link.createdAt = Instant.now();

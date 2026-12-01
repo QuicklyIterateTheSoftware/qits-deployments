@@ -3474,6 +3474,8 @@ the catalogue says today.
 its own datasource — keep appending, never edit an applied migration. It lives in `environments/`
 because the component is one database; the module split is code, not storage.
 
+New ids are UUIDv7: mint them with `eu.wohlben.qits.id.Ids.newId()`; a SQL backfill that mints ids uses `uuidv7()`. `UUID.randomUUID()` only for secrets, nonces or kept prefixes, under `@RandomUuid` (qits-2910).
+
 **`V2__causation.sql` is that rule being followed, and it is also what "one lineage" looks like in
 practice**: three `causation_id uuid` columns across two modules' tables in one file, because
 `pd_deployment` belongs to `deployments/` and its `create table` is already here. Nullable, no

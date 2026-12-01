@@ -43,7 +43,7 @@
          value. It is deliberately NOT a `-SNAPSHOT`: the image build resolves this reactor from
          source, so a snapshot coordinate would only invite a resolver to look for one in a
          repository that will never hold it. -->
-    <version>2026.1129.133738</version>
+    <version>2026.1201.14749</version>
     <packaging>pom</packaging>
     <name>qits-platform-deployments</name>
 
@@ -61,11 +61,13 @@
              and it stays one line: the release train's follow-bump step
              (.config/qits/ci-event-upstream-eventstream.yml) rewrites exactly this element with a
              `sed`, so a second spelling of the version anywhere would be left behind. -->
-        <qits.eventstream.version>2026.1129.110210</qits.eventstream.version>
+        <qits.eventstream.version>2026.1129.220107</qits.eventstream.version>
         <qits.auth-core.version>2026.1129.90331</qits.auth-core.version>
         <!-- The platform's shared ArchUnit rules, published by qits-integrations-quarkus beside
              qits-auth-core. Test scope wherever entities live — see service/pom.xml. -->
-        <qits.arch-rules.version>2026.1113.14706</qits.arch-rules.version>
+        <qits.arch-rules.version>2026.1130.202517</qits.arch-rules.version>
+        <!-- The v7 id generator, qits-2910. -->
+        <qits.id-core.version>2026.1130.221817</qits.id-core.version>
         <!-- The platform's database patience, published beside the two above: PatientPgDriver (the
              datasource's driver line) and DbRetry (the worker's brackets). -->
         <qits.db-core.version>2026.1107.191249</qits.db-core.version>
@@ -102,7 +104,7 @@
         <!-- The recording service mocks the story ITs boot against (the generic MockService plus
              idp.MockIdp), published by qits-integrations-quarkus beside qits-auth-core,
              qits-arch-rules and qits-db-core above. -->
-        <qits.service-mock.version>2026.1106.507</qits.service-mock.version>
+        <qits.service-mock.version>2026.1130.221817</qits.service-mock.version>
         <!-- pact-jvm, for this repository's consumer pacts (service/src/test/.../pacts/) and for
              verifying the pacts its own consumers hold (.../contracts/): the version every provider
              on the estate verifies with, so a pact is read the same way at both ends. -->
@@ -113,8 +115,8 @@
         <qits.githost-golden-masters.version>2026.1109.41303</qits.githost-golden-masters.version>
         <qits.artifacts-golden-masters.version>2026.1124.154841</qits.artifacts-golden-masters.version>
         <qits.edge-golden-masters.version>2026.1115.212737</qits.edge-golden-masters.version>
-        <qits.egress-golden-masters.version>2026.1126.60653</qits.egress-golden-masters.version>
-        <qits.projects-golden-masters.version>2026.1128.215603</qits.projects-golden-masters.version>
+        <qits.egress-golden-masters.version>2026.1130.155946</qits.egress-golden-masters.version>
+        <qits.projects-golden-masters.version>2026.1130.200048</qits.projects-golden-masters.version>
         <!-- THE CONSUMER PACTS ConsumerPactVerificationTest verifies (qits-1149): one jar per consumer
              that commits `pacts/<consumer>_qits-deployments-service.json`, test scope. Exact pins;
              qits-maintenance bumps each when its consumer releases a changed pact. -->
@@ -268,6 +270,12 @@
                 <groupId>${project.groupId}</groupId>
                 <artifactId>qits-eventstream-contracts</artifactId>
                 <version>${qits.eventstream.version}</version>
+            </dependency>
+            <dependency>
+                <!-- The v7 id generator (qits-2910): Ids.newId() and @RandomUuid. -->
+                <groupId>${project.groupId}</groupId>
+                <artifactId>qits-id-core</artifactId>
+                <version>${qits.id-core.version}</version>
             </dependency>
             <dependency>
                 <!-- The platform's shared ArchUnit rules. Test scope, in `service/` only: its

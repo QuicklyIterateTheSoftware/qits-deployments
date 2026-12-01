@@ -26,6 +26,7 @@ import eu.wohlben.qits.deployments.events.DeploymentQueued;
 import eu.wohlben.qits.deployments.events.DeploymentRequestDeclined;
 import eu.wohlben.qits.deployments.events.DeploymentStarted;
 import eu.wohlben.qits.deployments.events.NavigationEntry;
+import eu.wohlben.qits.id.Ids;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.runtime.LaunchMode;
 import io.quarkus.runtime.StartupEvent;
@@ -263,6 +264,9 @@ public class DeployService implements ReleaseAnnouncements {
    * exactly as before and says nothing to anybody.
    */
   @Inject Instance<DeployAnnouncer> announcers;
+
+  /** The project slug every deployment event names (qits-2907). */
+  @Inject ProjectSlugs projectSlugs;
 
   /** The OCI registry host images are pulled and pushed through — derived, never configured. */
   @Inject RegistryHost registryHost;
@@ -1258,7 +1262,8 @@ public class DeployService implements ReleaseAnnouncements {
                     liveExposure(row.containerName()).routing().wire(),
                     // A row records no variant; an adopted deployment is announced as the
                     // application it is, which is all the edges read.
-                    null),
+                    null)
+                    .withProjectId(projectSlugs.ofApplication(row.applicationName())),
                 row.causationId()));
   }
 
@@ -3203,7 +3208,7 @@ public class DeployService implements ReleaseAnnouncements {
         .run(
             () -> {
               PdDeployment rejected = new PdDeployment();
-              rejected.id = UUID.randomUUID().toString();
+              rejected.id = Ids.newId().toString();
               // See queue(): the stamp finds no scope on this thread, so the cause is set here.
               rejected.causationId = causationId;
               rejected.applicationName = applicationName;
@@ -3454,7 +3459,7 @@ public class DeployService implements ReleaseAnnouncements {
   private PdDeploymentRequest persistRequest(
       Release release, String applicationName, String environmentId) {
     PdDeploymentRequest request = new PdDeploymentRequest();
-    request.id = UUID.randomUUID().toString();
+    request.id = Ids.newId().toString();
     // Set EXPLICITLY, for the reason every row this component writes on the worker is: the
     // CausationStamp listener reads a ThreadLocal the queue hop already left behind.
     request.causationId = release.causationId();
@@ -3480,7 +3485,7 @@ public class DeployService implements ReleaseAnnouncements {
   /** One {@code QUEUED} row. Inside {@link #queue}'s transaction, never on its own. */
   private Queued persistQueued(Release release, Target target) {
     PdDeployment deployment = new PdDeployment();
-    deployment.id = UUID.randomUUID().toString();
+    deployment.id = Ids.newId().toString();
     // The generic causation column, set EXPLICITLY. This runs on pd-deploy-worker, behind the
     // queue hop the intake made: CausationScope does not follow work, so CausationStamp would read
     // null here and record a decision nobody made. An author-set value is what the stamp yields to.
@@ -5588,7 +5593,8 @@ public class DeployService implements ReleaseAnnouncements {
                     release.version(),
                     release.commitSha(),
                     release.runId(),
-                    row.queuedAt()),
+                    row.queuedAt())
+                    .withProjectId(projectSlugs.ofApplication(row.target().applicationName())),
                 release.causationId()));
   }
 
@@ -5605,7 +5611,8 @@ public class DeployService implements ReleaseAnnouncements {
                     plan.version(),
                     plan.commitSha(),
                     plan.runId(),
-                    plan.startedAt()),
+                    plan.startedAt())
+                    .withProjectId(projectSlugs.ofApplication(plan.applicationName())),
                 plan.cause()));
   }
 
@@ -5630,7 +5637,8 @@ public class DeployService implements ReleaseAnnouncements {
                     plan.endpoints(),
                     // Its routing class: `both` is announced `public` (qits-2819).
                     plan.exposure().routing().wire(),
-                    plan.variant()),
+                    plan.variant())
+                    .withProjectId(projectSlugs.ofApplication(plan.applicationName())),
                 plan.cause()));
   }
 
@@ -5713,7 +5721,8 @@ public class DeployService implements ReleaseAnnouncements {
                     List.of(),
                     List.of(),
                     exposure,
-                    null),
+                    null)
+                    .withProjectId(projectSlugs.ofApplication(applicationName)),
                 cause));
   }
 
@@ -5738,7 +5747,8 @@ public class DeployService implements ReleaseAnnouncements {
                     status.name(),
                     detail,
                     finished.finishedAt(),
-                    target.variant()),
+                    target.variant())
+                    .withProjectId(projectSlugs.ofApplication(target.applicationName())),
                 finished.cause()));
   }
 
@@ -6039,7 +6049,10 @@ public class DeployService implements ReleaseAnnouncements {
     for (Declined row : declined) {
       announce(
           row.event().deploymentRequestId(),
-          announcer -> announcer.onDeclined(row.event(), row.cause()));
+          announcer ->
+              announcer.onDeclined(
+                  row.event().withProjectId(projectSlugs.ofApplication(row.event().appName())),
+                  row.cause()));
     }
     holdIssues.nudge();
     return QuarkusTransaction.requiringNew()

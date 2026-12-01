@@ -7,7 +7,7 @@
     <parent>
         <groupId>eu.wohlben.qits</groupId>
         <artifactId>qits-platform-deployments</artifactId>
-        <version>2026.1129.133738</version>
+        <version>2026.1201.14749</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -36,6 +36,11 @@
     <packaging>quarkus</packaging>
 
     <dependencies>
+        <dependency>
+            <!-- Ids.newId() mints every new id as a UUIDv7 (qits-2910). -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-id-core</artifactId>
+        </dependency>
         <dependency>
             <!-- /<segment>/q/health/ready — the readiness endpoint this service's own health gate
                  curls on every container it starts; the deployment convention every service

@@ -1,6 +1,7 @@
 package eu.wohlben.qits.deployments.events;
 
 import eu.wohlben.qits.eventstream.QitsEvent;
+import eu.wohlben.qits.id.Ids;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -50,12 +51,13 @@ public record DeploymentFailed(
     String status,
     String detail,
     Instant finishedAt,
-    String variant)
+    String variant,
+    String projectId)
     implements QitsEvent {
 
   public DeploymentFailed {
     if (eventId == null) {
-      eventId = UUID.randomUUID();
+      eventId = Ids.newId();
     }
   }
 
@@ -144,6 +146,58 @@ public record DeploymentFailed(
         detail,
         finishedAt,
         null);
+  }
+
+  /** The shape before {@code projectId}, identity included: an event that names no project. */
+  public DeploymentFailed(
+      UUID eventId,
+      String deploymentId,
+      String applicationName,
+      String environmentId,
+      String environmentName,
+      String version,
+      String commitSha,
+      String runId,
+      String status,
+      String detail,
+      Instant finishedAt,
+      String variant) {
+    this(
+        eventId,
+        deploymentId,
+        applicationName,
+        environmentId,
+        environmentName,
+        version,
+        commitSha,
+        runId,
+        status,
+        detail,
+        finishedAt,
+        variant,
+        null);
+  }
+
+  /**
+   * This event with the project slug of the application it concerns (qits-2907): the payload's
+   * {@code projectId}, which the events store filters by ({@code attr=projectid=<slug>}). Null
+   * leaves it out of the payload.
+   */
+  public DeploymentFailed withProjectId(String projectId) {
+    return new DeploymentFailed(
+        eventId,
+        deploymentId,
+        applicationName,
+        environmentId,
+        environmentName,
+        version,
+        commitSha,
+        runId,
+        status,
+        detail,
+        finishedAt,
+        variant,
+        projectId);
   }
 
   @Override

@@ -24,6 +24,7 @@ import eu.wohlben.qits.deployments.environments.error.BadGatewayException;
 import eu.wohlben.qits.deployments.environments.error.BadRequestException;
 import eu.wohlben.qits.deployments.environments.error.ConflictException;
 import eu.wohlben.qits.deployments.environments.error.NotFoundException;
+import eu.wohlben.qits.id.Ids;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -38,7 +39,6 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -443,7 +443,7 @@ public class DatabaseMoves {
       }
       planned.add(
           new Planned(
-              heldRow != null ? heldRow.id : UUID.randomUUID().toString(),
+              heldRow != null ? heldRow.id : Ids.newId().toString(),
               applicationName,
               environmentName,
               name,
@@ -501,7 +501,7 @@ public class DatabaseMoves {
     if (pending.planned().isEmpty()) {
       return new Prepared(pending.resolved(), List.of());
     }
-    String batch = UUID.randomUUID().toString();
+    String batch = Ids.newId().toString();
     List<MoveSpace.Measured> measured = measure(batch, pending.planned());
     return new Prepared(pending.resolved(), run(batch, pending.planned(), measured, deploymentId));
   }
@@ -2759,7 +2759,7 @@ public class DatabaseMoves {
             });
 
     PdDatabaseMove row = new PdDatabaseMove();
-    row.id = UUID.randomUUID().toString();
+    row.id = Ids.newId().toString();
     row.batchId = row.id;
     row.applicationName = application;
     row.environmentName = tier.name;

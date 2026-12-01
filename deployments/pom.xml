@@ -5,7 +5,7 @@
     <parent>
         <groupId>eu.wohlben.qits</groupId>
         <artifactId>qits-platform-deployments</artifactId>
-        <version>2026.1129.133738</version>
+        <version>2026.1201.14749</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -30,6 +30,11 @@
     <name>qits-platform-deployments :: deployments</name>
 
     <dependencies>
+        <dependency>
+            <!-- Ids.newId() mints every new id as a UUIDv7 (qits-2910). -->
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qits-id-core</artifactId>
+        </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>qits-platform-deployments-environments</artifactId>

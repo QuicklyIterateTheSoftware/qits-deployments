@@ -1,6 +1,7 @@
 package eu.wohlben.qits.deployments.events;
 
 import eu.wohlben.qits.eventstream.QitsEvent;
+import eu.wohlben.qits.id.Ids;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -35,12 +36,13 @@ public record ApplicationRollbackRequested(
     String requestedBy,
     String reason,
     String deploymentId,
-    Instant requestedAt)
+    Instant requestedAt,
+    String projectId)
     implements QitsEvent {
 
   public ApplicationRollbackRequested {
     if (eventId == null) {
-      eventId = UUID.randomUUID();
+      eventId = Ids.newId();
     }
   }
 
@@ -66,6 +68,52 @@ public record ApplicationRollbackRequested(
         reason,
         deploymentId,
         requestedAt);
+  }
+
+  /** The shape before {@code projectId}, identity included: an event that names no project. */
+  public ApplicationRollbackRequested(
+      UUID eventId,
+      String applicationName,
+      String environmentId,
+      String environmentName,
+      String fromVersion,
+      String toVersion,
+      String requestedBy,
+      String reason,
+      String deploymentId,
+      Instant requestedAt) {
+    this(
+        eventId,
+        applicationName,
+        environmentId,
+        environmentName,
+        fromVersion,
+        toVersion,
+        requestedBy,
+        reason,
+        deploymentId,
+        requestedAt,
+        null);
+  }
+
+  /**
+   * This event with the project slug of the application it concerns (qits-2907): the payload's
+   * {@code projectId}, which the events store filters by ({@code attr=projectid=<slug>}). Null
+   * leaves it out of the payload.
+   */
+  public ApplicationRollbackRequested withProjectId(String projectId) {
+    return new ApplicationRollbackRequested(
+        eventId,
+        applicationName,
+        environmentId,
+        environmentName,
+        fromVersion,
+        toVersion,
+        requestedBy,
+        reason,
+        deploymentId,
+        requestedAt,
+        projectId);
   }
 
   @Override

@@ -1,6 +1,7 @@
 package eu.wohlben.qits.deployments.events;
 
 import eu.wohlben.qits.eventstream.QitsEvent;
+import eu.wohlben.qits.id.Ids;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -37,12 +38,13 @@ public record DeploymentRequestDeclined(
     String version,
     String declinedBy,
     String note,
-    Instant declinedAt)
+    Instant declinedAt,
+    String projectId)
     implements QitsEvent {
 
   public DeploymentRequestDeclined {
     if (eventId == null) {
-      eventId = UUID.randomUUID();
+      eventId = Ids.newId();
     }
   }
 
@@ -66,6 +68,49 @@ public record DeploymentRequestDeclined(
         declinedBy,
         note,
         declinedAt);
+  }
+
+  /** The shape before {@code projectId}, identity included: an event that names no project. */
+  public DeploymentRequestDeclined(
+      UUID eventId,
+      String deploymentRequestId,
+      String releaseRequestQualifiedId,
+      String appName,
+      String environment,
+      String version,
+      String declinedBy,
+      String note,
+      Instant declinedAt) {
+    this(
+        eventId,
+        deploymentRequestId,
+        releaseRequestQualifiedId,
+        appName,
+        environment,
+        version,
+        declinedBy,
+        note,
+        declinedAt,
+        null);
+  }
+
+  /**
+   * This event with the project slug of the application it concerns (qits-2907): the payload's
+   * {@code projectId}, which the events store filters by ({@code attr=projectid=<slug>}). Null
+   * leaves it out of the payload.
+   */
+  public DeploymentRequestDeclined withProjectId(String projectId) {
+    return new DeploymentRequestDeclined(
+        eventId,
+        deploymentRequestId,
+        releaseRequestQualifiedId,
+        appName,
+        environment,
+        version,
+        declinedBy,
+        note,
+        declinedAt,
+        projectId);
   }
 
   @Override

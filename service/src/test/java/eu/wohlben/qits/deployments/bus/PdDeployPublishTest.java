@@ -16,6 +16,8 @@ import eu.wohlben.qits.deployments.deployments.control.DeployService;
 import eu.wohlben.qits.deployments.deployments.control.FakeDeploymentDriver;
 import eu.wohlben.qits.deployments.deployments.control.FakeResourceProvisioner;
 import eu.wohlben.qits.deployments.deployments.control.FakeIdpClientProvisioner;
+import eu.wohlben.qits.deployments.deployments.control.FakeProjectDirectory;
+import eu.wohlben.qits.deployments.deployments.control.ProjectSlugs;
 import eu.wohlben.qits.deployments.deployments.control.FakeSpecSource;
 import eu.wohlben.qits.deployments.deployments.control.SpecSource.DeploymentSpec;
 import eu.wohlben.qits.deployments.events.NavigationEntry;
@@ -77,6 +79,8 @@ public class PdDeployPublishTest {
   @Inject FakeResourceProvisioner provisioner;
   @Inject FakeIdpClientProvisioner idpProvisioner;
   @Inject DeployService deployService;
+  @Inject FakeProjectDirectory projectDirectory;
+  @Inject ProjectSlugs projectSlugs;
 
   /**
    * The outbox is read through its OWN persistence unit's EntityManager rather than through
@@ -94,6 +98,8 @@ public class PdDeployPublishTest {
     specs.reset();
     provisioner.reset();
     idpProvisioner.reset();
+    projectDirectory.reset();
+    projectSlugs.reset();
     QuarkusTransaction.requiringNew()
         .run(() -> outbox.createQuery("delete from OutboxEvent").executeUpdate());
   }
@@ -143,6 +149,43 @@ public class PdDeployPublishTest {
     assertTrue(queued.occurredAt.compareTo(started.occurredAt) <= 0, "queued before started");
     assertTrue(started.occurredAt.compareTo(active.occurredAt) <= 0, "started before active");
     assertNull(only("DeploymentFailed", 0), "a green deployment announces no failure");
+    // A release that names no project announces none (qits-2907).
+    for (OutboxEvent event : List.of(queued, started, active)) {
+      assertFalse(event.payload.contains("projectId"), event.payload);
+    }
+  }
+
+  /**
+   * qits-2907: every deployment event names the project the application is released from, by its
+   * SLUG — the value the events store filters a project's events by ({@code
+   * attr=projectid=<slug>}) — though the release named the project by its id.
+   */
+  @Test
+  public void everyEventOfAProjectsReleaseNamesTheProjectBySlug() {
+    String environmentId = createEnvironment("pub-project");
+    projectDirectory.project("p-pub-project", "alpha", null, null);
+
+    given()
+        .header("Authorization", SuiteBearers.platform())
+        .contentType(ContentType.JSON)
+        .body(
+            Map.of(
+                "runId", "run-pub-project",
+                "repoId", "repo-pub-project",
+                "projectId", "p-pub-project",
+                "repoName", "repo-pub-project",
+                "version", VERSION))
+        .when()
+        .post("/deployments/api/events/software-released")
+        .then()
+        .statusCode(202);
+    awaitSettled(environmentId, 1);
+
+    for (OutboxEvent event :
+        List.of(only("DeploymentQueued"), only("DeploymentStarted"), only("DeploymentActive"))) {
+      assertTrue(event.payload.contains("\"projectId\":\"alpha\""), event.payload);
+      assertFalse(event.payload.contains("p-pub-project"), event.payload);
+    }
   }
 
   @Test

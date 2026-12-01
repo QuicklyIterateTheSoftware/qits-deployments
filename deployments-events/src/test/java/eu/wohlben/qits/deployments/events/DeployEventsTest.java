@@ -96,7 +96,7 @@ class DeployEventsTest {
     DeploymentQueued event = aQueued();
 
     UUID first = event.eventId();
-    assertEquals(4, first.version(), "the idempotency key must be random, not derived");
+    assertEquals(7, first.version(), "the idempotency key is minted (v7), not derived");
     assertSame(first, event.eventId());
     // Two deployments of the same facts are two occurrences and must not collide on one id.
     assertNotEquals(first, aQueued().eventId());
@@ -433,5 +433,46 @@ class DeployEventsTest {
     assertEquals("broken", decoded.reason());
     assertEquals(null, decoded.requestedBy());
     assertEquals(REQUESTED, decoded.occurredAt());
+  }
+
+  // --- the project (qits-2907) ------------------------------------------------------------------
+
+  @Test
+  void everyDeploymentEventCarriesItsProjectSlugUnderTheKeyTheEventsStoreFiltersBy() {
+    List<QitsEvent> events =
+        List.of(
+            aQueued().withProjectId("qits"),
+            aStarted().withProjectId("qits"),
+            anActive().withProjectId("qits"),
+            aFailed().withProjectId("qits"),
+            aDeclined().withProjectId("qits"),
+            aRollback().withProjectId("qits"));
+    for (QitsEvent event : events) {
+      String payload = CanonicalJson.payload(event);
+      // listEvents?attr=projectid=qits matches lower(payload) like '%"projectid":"qits"%'.
+      assertTrue(payload.toLowerCase().contains("\"projectid\":\"qits\""), payload);
+      assertEquals(
+          "qits",
+          CanonicalJson.parse(payload).get("projectId").asText(),
+          event.signature() + " " + payload);
+    }
+  }
+
+  @Test
+  void anEventOfNoProjectOmitsTheKeyAndTheWitherKeepsEverythingElse() {
+    for (QitsEvent event :
+        List.<QitsEvent>of(aQueued(), aStarted(), anActive(), aFailed(), aDeclined(), aRollback())) {
+      assertFalse(CanonicalJson.payload(event).contains("projectId"), event.signature());
+    }
+    DeploymentActive active = anActive();
+    DeploymentActive named = active.withProjectId("qits");
+    assertSame(active.eventId(), named.eventId());
+    assertEquals(active.withProjectId(null), active);
+
+    DeploymentQueued read =
+        CanonicalJson.payloadTo(
+            CanonicalJson.payload(aQueued().withProjectId("qits")), DeploymentQueued.class);
+    assertEquals("qits", read.projectId());
+    assertEquals("d-1", read.deploymentId());
   }
 }

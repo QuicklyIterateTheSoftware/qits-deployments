@@ -6,6 +6,7 @@ import eu.wohlben.qits.deployments.environments.error.ConflictException;
 import eu.wohlben.qits.deployments.environments.error.NotFoundException;
 import eu.wohlben.qits.deployments.environments.persistence.PdEnvironmentRepository;
 import eu.wohlben.qits.deployments.environments.persistence.PdServiceLinkRepository;
+import eu.wohlben.qits.id.Ids;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -13,7 +14,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
@@ -93,7 +93,7 @@ public class EnvironmentService {
             throw new ConflictException("Environment already exists: " + name);
           }
           PdEnvironment environment = new PdEnvironment();
-          environment.id = UUID.randomUUID().toString();
+          environment.id = Ids.newId().toString();
           environment.name = name;
           environment.network = effectiveNetwork;
           environment.designated = platform;
