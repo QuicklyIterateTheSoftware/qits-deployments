@@ -311,8 +311,8 @@ tier is not held there again.
 
 **A held deploy is on the board (qits-2803).** For each held request that is still the newest release of
 its application, qits-deployments files an OPEN issue at qits-projects as `qits:system`. The issue names
-the application, version, tier, release request, who held it and the approve command, and is related to
-the request's work item. The issue resolves with a one-line reason once the request is approved,
+the application, version, tier, release request, who held it, why (the hold's `--reason`, quoted, or
+"no reason was given"; qits-2806) and the approve command, and is related to the request's work item. The issue resolves with a one-line reason once the request is approved,
 declined or superseded by a newer release.
 
 **The application is named after the repository's NAME.** The git host's repository key is an opaque
