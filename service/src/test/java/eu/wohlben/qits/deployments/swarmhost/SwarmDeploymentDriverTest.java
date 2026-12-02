@@ -4719,6 +4719,52 @@ class SwarmDeploymentDriverTest {
         () -> driver().buildCreateArgv(forged, "dev-qits-gateway", List.of("qits-net")));
   }
 
+  // --- memory: from deployments.yml (qits-2986) ---------------------------------------------------
+
+  private DeploymentDriver.ServiceSpec withMemory(String memory) {
+    return withShape(
+        spec(),
+        new DeclaredShape(List.of(), List.of(), List.of(), List.of(), List.of(), 1, memory));
+  }
+
+  @Test
+  void aDeclaredMemoryLimitReachesTheCreate() {
+    List<String> argv =
+        driver().buildCreateArgv(withMemory("512m"), "dev-qits-gateway", List.of("qits-net"));
+
+    assertEquals(List.of("512m"), valuesOf(argv, "--limit-memory"), argv.toString());
+  }
+
+  @Test
+  void aDeclaredMemoryLimitIsRestatedOnTheUpdateSoAChangedValueRollsOut() {
+    List<String> argv = driver().buildUpdateArgv(withMemory("1g"), "dev-qits-gateway");
+
+    assertEquals(List.of("1g"), valuesOf(argv, "--limit-memory"), argv.toString());
+  }
+
+  @Test
+  void aServiceThatDeclaresNoMemoryIsGivenNoLimit() {
+    SwarmDeploymentDriver driver = driver();
+
+    List<String> create = driver.buildCreateArgv(spec(), "dev-qits-gateway", List.of("qits-net"));
+    List<String> update = driver.buildUpdateArgv(spec(), "dev-qits-gateway");
+
+    assertFalse(create.contains("--limit-memory"), create.toString());
+    assertFalse(update.contains("--limit-memory"), update.toString());
+  }
+
+  @Test
+  void aMemoryLimitOutsideTheGrammarIsRefusedAtTheArgv() {
+    assertThrows(
+        ServiceExtras.Refused.class,
+        () ->
+            driver()
+                .buildCreateArgv(withMemory("512m,x"), "dev-qits-gateway", List.of("qits-net")));
+    assertThrows(
+        ServiceExtras.Refused.class,
+        () -> driver().buildUpdateArgv(withMemory("0"), "dev-qits-gateway"));
+  }
+
   // --- sysctls (qits-1976) ------------------------------------------------------------------------
 
   private static final List<String> FORWARDING_OFF =

@@ -88,6 +88,7 @@ image: qits-edge                     # the image pulled, qits/<image>:<version>;
 variants: private                    # main file only: also deploy .config/qits/deployments.<name>.yml
 stop_grace_period: 10m               # default 30s; SIGTERM-to-SIGKILL, e.g. 90s, 9m30s, at most 1h
 replicas: 2                          # default 1, at most 5; refused beside publishes, publish_mode: host, stop-first
+memory: 512m                         # default no limit; the service's --limit-memory, e.g. 96m, 1536m, 1g
 image_defaults: QITS_EDGE_ACME_MODE=production   # env the image ships itself; settings rows equal to it retire
 inherit_settings: QITS_EDGE_ACME_EMAIL   # variant file only: the main application's settings it gets
 routes: /artifacts,/artifacts/api    # optional public path prefixes, ordered
@@ -116,6 +117,15 @@ three reasons the default is one. A service of more than one task is rolled one 
 start-first (`--update-parallelism 1`), so the others keep serving; a one-task service carries no
 parallelism flag and its argv is unchanged. A first deployment, and an update of a service a move
 had stopped, converge once that many tasks run, not one.
+
+`memory:` is the service's memory limit (qits-2986): `--limit-memory` on the create and on every
+update, so a changed value rolls out with the next deployment. A whole number with an optional unit
+`b`, `k`, `m` or `g` in either case (`96m`, `512m`, `1536m`, `1g`), at least docker's floor of 6m;
+fractions and other units are refused. The native images size their maximum heap from the cgroup
+limit they find (SubstrateVM: 80% of it), so this one line bounds heap and resident memory together.
+Absent is no limit, exactly as before. A limit the file stops declaring stays on the live service
+until a hand `docker service update --limit-memory 0` or a recreate. A variant file sizes its own
+application and does not inherit the main file's value.
 
 `exposure:` is which networks the service joins and which edge routes it (qits-1976). `public` —
 the default, and every file today — joins `qits-net` exactly as before; `private` joins only the
