@@ -947,6 +947,36 @@ class DeploymentSpecParserTest {
   }
 
   @Test
+  void memoryIsAbsentUnlessDeclaredAndKeptAsWritten() {
+    // qits-2986: no limit unless the file says so, and the size reaches the driver on the declared
+    // shape exactly as written — docker reads the unit, so nothing here needs to rewrite it.
+    assertNull(parse("").shape().memory(), "the default is no limit");
+    assertEquals("512m", parse("memory: 512m\n").shape().memory());
+    assertEquals("1g", parse("memory: 1g\n").shape().memory());
+    assertEquals("96m", parse("memory: 96m\n").shape().memory());
+    assertEquals("1536M", parse("memory: 1536M\n").shape().memory());
+    assertEquals("6291456", parse("memory: 6291456\n").shape().memory(), "bytes, docker's floor");
+    // A variant sizes itself in its own file, like every other key.
+    assertEquals(
+        "256m",
+        DeploymentSpecParser.parseVariant(
+                "application: qits-edge-private\nmemory: 256m\n", VARIANT_SOURCE)
+            .shape()
+            .memory());
+  }
+
+  @Test
+  void memoryThatIsNotADockerSizeIsAnError() {
+    for (String value :
+        List.of("", "0", "0m", "-1", "-512m", "1.5g", "512mb", "512 m", "1t", "m", "512x", "05m",
+            "1k", "5m", "99999999999999999g")) {
+      String message = messageOf("memory: " + value + "\n");
+      assertTrue(message.contains("`memory`"), message);
+      assertTrue(message.contains("got: " + value), message);
+    }
+  }
+
+  @Test
   void anUnknownKeyIsAnError() {
     // A lenient parser answers a typo with a default, which deploys the wrong topology in silence.
     String message = messageOf("deployment_targets: platform\n");
@@ -960,6 +990,7 @@ class DeploymentSpecParserTest {
     assertTrue(message.contains("renamed_from"), message);
     assertTrue(message.contains("stop_grace_period"), message);
     assertTrue(message.contains("replicas"), message);
+    assertTrue(message.contains("memory"), message);
   }
 
   @Test

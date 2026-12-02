@@ -2163,6 +2163,7 @@ public class SwarmDeploymentDriver implements DeploymentDriver {
     // (qits-965). `--init` runs docker-init/tini as PID 1 instead, which reaps on every SIGCHLD.
     // Unconditional: there is no application here for which an unreaped grandchild is desired.
     service.init(true);
+    memoryFlag(service, spec);
     capabilityFlags(service, spec);
     sysctlFlags(service, spec);
     // Each label lands on the service AND its task container (SwarmArgv renders the pair), so
@@ -3382,6 +3383,9 @@ public class SwarmDeploymentDriver implements DeploymentDriver {
     // service created before this line shipped is still running its old PID 1, so the update has
     // to restate `--init` for an already-live service to converge onto a reaping one.
     service.init(true);
+    // The memory limit is restated like the replica count, so a changed `memory:` rolls out with
+    // this update. One the file STOPS declaring is left on the service — see `memoryFlag`.
+    memoryFlag(service, spec);
     // Capabilities ARE restated, unlike the rest of the shape: `--cap-add` of a cap the service
     // already holds is a no-op, so a cap a repository starts declaring reaches its live service
     // here, without a recreate. A cap it STOPS declaring is not dropped — see `capabilityRemovals`.
@@ -3402,6 +3406,26 @@ public class SwarmDeploymentDriver implements DeploymentDriver {
     // an update that only ever added is why a deleted entry outlived every deployment.
     delta.envRemovals(envRemovals(name, extras));
     return service.build();
+  }
+
+  /**
+   * {@code --limit-memory <size>} when the repository's {@code memory:} declares one (qits-2986),
+   * on the create and the update alike; nothing at all otherwise, so the argv of every application
+   * that does not declare it stays byte-identical. The native images size their maximum heap from
+   * this cgroup limit, so it bounds heap and RSS together. Re-checked against the parser's grammar
+   * at the last line before the argv, the health path's rule. A limit the file stops declaring is
+   * not lifted — nothing here inspects for it; {@code --limit-memory 0} by hand or a recreate does.
+   */
+  private void memoryFlag(
+      eu.wohlben.qits.containers.driver.swarm.ServiceSpec.Builder service, ServiceSpec spec) {
+    String memory = spec.shape().memory();
+    if (memory == null) {
+      return;
+    }
+    if (DeploymentSpecParser.memoryBytes(memory) < 0) {
+      throw new ServiceExtras.Refused("memory: `" + memory + "` is not a memory limit");
+    }
+    service.memoryLimit(memory);
   }
 
   /**

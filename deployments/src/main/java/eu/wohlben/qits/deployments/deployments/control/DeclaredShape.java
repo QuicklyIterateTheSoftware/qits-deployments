@@ -40,6 +40,11 @@ import java.util.Set;
  * desired state rather than shape, but it is carried here because this record is what already
  * travels from the file to the driver untouched; the create declares it and every update restates
  * it, so a deployment puts back the declared count whatever an operator scaled the service to.
+ *
+ * <p>{@code memory} is {@code memory:} (qits-2986) — the service's {@code --limit-memory}, in
+ * docker's size spelling as WRITTEN ({@code 512m}, {@code 1g}), or null for no limit at all, which
+ * is every file before it. Desired state like {@code replicas}, and carried here for the same
+ * reason; the create declares it and every update restates it, so a changed value rolls out.
  */
 public record DeclaredShape(
     List<ServiceExtras.Mount> binds,
@@ -47,7 +52,8 @@ public record DeclaredShape(
     List<String> aliases,
     List<String> capAdd,
     List<String> sysctls,
-    int replicas) {
+    int replicas,
+    String memory) {
 
   /** The task count of a file that does not say — every file before qits-2523. */
   public static final int DEFAULT_REPLICAS = 1;
@@ -74,7 +80,8 @@ public record DeclaredShape(
 
   /** A file that declared none of the three — every file that exists today. */
   public static final DeclaredShape NONE =
-      new DeclaredShape(List.of(), List.of(), List.of(), List.of(), List.of(), DEFAULT_REPLICAS);
+      new DeclaredShape(
+          List.of(), List.of(), List.of(), List.of(), List.of(), DEFAULT_REPLICAS, null);
 
   public DeclaredShape {
     if (replicas < 1 || replicas > MAX_REPLICAS) {
@@ -88,6 +95,17 @@ public record DeclaredShape(
     aliases = aliases == null ? List.of() : List.copyOf(aliases);
   }
 
+  /** The shape before {@code memory}: a file that sets no memory limit. */
+  public DeclaredShape(
+      List<ServiceExtras.Mount> binds,
+      List<String> publishes,
+      List<String> aliases,
+      List<String> capAdd,
+      List<String> sysctls,
+      int replicas) {
+    this(binds, publishes, aliases, capAdd, sysctls, replicas, null);
+  }
+
   /** The shape before {@code replicas}: a file that runs one task. */
   public DeclaredShape(
       List<ServiceExtras.Mount> binds,
@@ -95,13 +113,13 @@ public record DeclaredShape(
       List<String> aliases,
       List<String> capAdd,
       List<String> sysctls) {
-    this(binds, publishes, aliases, capAdd, sysctls, DEFAULT_REPLICAS);
+    this(binds, publishes, aliases, capAdd, sysctls, DEFAULT_REPLICAS, null);
   }
 
   /** The shape before {@code cap_add}: a file that grants no capability. */
   public DeclaredShape(
       List<ServiceExtras.Mount> binds, List<String> publishes, List<String> aliases) {
-    this(binds, publishes, aliases, List.of(), List.of(), DEFAULT_REPLICAS);
+    this(binds, publishes, aliases, List.of(), List.of(), DEFAULT_REPLICAS, null);
   }
 
   /** The shape before {@code sysctls}: a file that sets no kernel parameter. */
@@ -110,7 +128,7 @@ public record DeclaredShape(
       List<String> publishes,
       List<String> aliases,
       List<String> capAdd) {
-    this(binds, publishes, aliases, capAdd, List.of(), DEFAULT_REPLICAS);
+    this(binds, publishes, aliases, capAdd, List.of(), DEFAULT_REPLICAS, null);
   }
 
   /**

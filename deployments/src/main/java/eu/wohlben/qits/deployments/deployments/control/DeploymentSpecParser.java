@@ -10,13 +10,14 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The strict reader of {@code .config/qits/deployments.yml}. Twenty-nine scalar keys, no nesting, no
+ * The strict reader of {@code .config/qits/deployments.yml}. Thirty scalar keys, no nesting, no
  * YAML lists — so this is a line reader rather than a YAML library, and being one is what makes every
  * rejection a sentence naming the file and the line.
  *
@@ -41,6 +42,7 @@ import java.util.regex.Pattern;
  * variants: private                    # main file only: also deploy .config/qits/deployments.<v>.yml
  * stop_grace_period: 10m               # default 30s; SIGTERM to SIGKILL, for long transfers
  * replicas: 2                          # default 1, at most 5; never with publishes or stop-first
+ * memory: 512m                         # default no limit; the service's --limit-memory
  * image_defaults: QITS_EDGE_ACME_MODE=production   # env the image ships; equal settings retire
  * inherit_settings: QITS_EDGE_ACME_EMAIL   # variant file only: the main application's settings it gets
  * routes: /artifacts,/v2               # optional public path prefixes, in navigation order
@@ -267,6 +269,21 @@ import java.util.regex.Pattern;
  * itself cannot run twice either). A service of more than one task is updated one task at a time,
  * start-first ({@code --update-parallelism 1}), so the others keep serving.
  *
+ * <p><b>{@code memory} is the service's memory limit</b> (qits-2986), and it reaches the
+ * orchestrator as {@code --limit-memory} on the create and the update alike — restated like {@code
+ * replicas}, so a changed value rolls out with the next deployment. The value is a whole number of
+ * bytes with an optional unit, {@code b}, {@code k}, {@code m} or {@code g} in either case — {@code
+ * 96m}, {@code 512m}, {@code 1536m}, {@code 1g} — kept as written; fractions, other units, zero and
+ * anything below docker's own floor of {@value #MIN_MEMORY_BYTES} bytes (6m) are refused rather than
+ * left for a task that never starts. It bounds more than the container: the native images size
+ * their maximum heap from the cgroup limit they find (SubstrateVM takes 80% of it), so this one line
+ * bounds heap and resident memory together, where without it a service has no limit and a heap
+ * sized from the whole host. Absent means no limit, exactly as before. A limit the file STOPS declaring is
+ * left on the live service — the update restates only what the file says, as with {@code sysctls} —
+ * so lifting one is a hand {@code --limit-memory 0} or a recreate. Allowed in a variant file like
+ * any other key, and a variant does not inherit its main file's: a variant is an application of its
+ * own, sized in its own file.
+ *
  * <p><b>{@code stop_grace_period} is the third key an orchestrator reads rather than this
  * component</b>, and it reaches it as {@code --stop-grace-period} on the create and the update
  * alike. It is how long a task that has been told to stop keeps the transfers it is in the middle
@@ -446,6 +463,7 @@ public final class DeploymentSpecParser {
   private static final String PUBLISH_MODE = "publish_mode";
   private static final String STOP_GRACE_PERIOD = "stop_grace_period";
   private static final String REPLICAS = "replicas";
+  private static final String MEMORY = "memory";
   private static final String EXPOSURE = "exposure";
 
   private static final String CAP_ADD = "cap_add";
@@ -499,6 +517,17 @@ public final class DeploymentSpecParser {
    * from stalling every other deployment.
    */
   static final Duration MAX_STOP_GRACE_PERIOD = Duration.ofHours(1);
+
+  /**
+   * A memory size in the part of docker's spelling this file accepts: a whole number, no leading
+   * zero, and one optional unit letter. Docker reads more ({@code 1.5g}, {@code 512mb}, {@code t});
+   * a parser that accepts less is one whose every acceptance docker reads the same way.
+   */
+  private static final Pattern MEMORY_SIZE = Pattern.compile("([1-9][0-9]{0,15})([bkmgBKMG]?)");
+
+  /** The smallest limit docker lets a container start under: 6 MiB. */
+  public static final long MIN_MEMORY_BYTES = 6L * 1024 * 1024;
+
   private static final String ROUTES = "routes";
   private static final String UPSTREAM_PORT = "upstream_port";
   private static final String NAVIGATION = "navigation";
@@ -657,6 +686,7 @@ public final class DeploymentSpecParser {
     List<String> inheritSettings = List.of();
     Duration stopGracePeriod = DeploymentDriver.DEFAULT_STOP_GRACE_PERIOD;
     int replicas = DeclaredShape.DEFAULT_REPLICAS;
+    String memory = null;
     List<String> routes = List.of();
     int upstreamPort = DEFAULT_UPSTREAM_PORT;
     String host = null;
@@ -711,6 +741,7 @@ public final class DeploymentSpecParser {
         case VARIANTS -> variants = variants(value, source, lineNumber);
         case STOP_GRACE_PERIOD -> stopGracePeriod = stopGracePeriod(value, source, lineNumber);
         case REPLICAS -> replicas = replicas(value, source, lineNumber);
+        case MEMORY -> memory = memory(value, source, lineNumber);
         case IMAGE_DEFAULTS -> imageDefaults = imageDefaults(value, source, lineNumber);
         case INHERIT_SETTINGS ->
             inheritSettings = inheritSettings(value, source, lineNumber, variantFile);
@@ -769,6 +800,8 @@ public final class DeploymentSpecParser {
                     + STOP_GRACE_PERIOD
                     + ", "
                     + REPLICAS
+                    + ", "
+                    + MEMORY
                     + ", "
                     + IMAGE_DEFAULTS
                     + ", "
@@ -928,7 +961,7 @@ public final class DeploymentSpecParser {
         application,
         renamedFrom,
         stopGracePeriod,
-        new DeclaredShape(binds, publishes, aliases, capAdd, sysctls, replicas),
+        new DeclaredShape(binds, publishes, aliases, capAdd, sysctls, replicas, memory),
         exposure,
         image,
         variants,
@@ -1396,6 +1429,50 @@ public final class DeploymentSpecParser {
       declared.add(path);
     }
     return List.copyOf(declared);
+  }
+
+  /**
+   * {@code memory:} — a size {@link #memoryBytes} can read, kept as written. Refused rather than
+   * dropped, like every value here: a typo answered with "no limit" is the unbounded heap this key
+   * exists to stop, with nothing to read about why.
+   */
+  private static String memory(String value, String source, int line) {
+    if (memoryBytes(value) < 0) {
+      throw error(
+          source,
+          line,
+          "`"
+              + MEMORY
+              + "` must be a whole size of at least 6m in docker's spelling — a number with an"
+              + " optional unit b, k, m or g, such as `512m` or `1g` — got: "
+              + value);
+    }
+    return value;
+  }
+
+  /**
+   * The bytes a {@code memory:} value names, or -1 when it is not one this file accepts: not in
+   * {@link #MEMORY_SIZE}'s spelling, too large for a long, or below {@link #MIN_MEMORY_BYTES}.
+   * Public so the driver re-checks the value at the argv, the capabilities' rule.
+   */
+  public static long memoryBytes(String value) {
+    Matcher matcher = value == null ? null : MEMORY_SIZE.matcher(value);
+    if (matcher == null || !matcher.matches()) {
+      return -1;
+    }
+    long unit =
+        switch (matcher.group(2).toLowerCase(Locale.ROOT)) {
+          case "k" -> 1024L;
+          case "m" -> 1024L * 1024;
+          case "g" -> 1024L * 1024 * 1024;
+          default -> 1L;
+        };
+    try {
+      long bytes = Math.multiplyExact(Long.parseLong(matcher.group(1)), unit);
+      return bytes < MIN_MEMORY_BYTES ? -1 : bytes;
+    } catch (ArithmeticException e) {
+      return -1;
+    }
   }
 
   /** {@code replicas:} — a whole number from 1 to {@link DeclaredShape#MAX_REPLICAS}. */
