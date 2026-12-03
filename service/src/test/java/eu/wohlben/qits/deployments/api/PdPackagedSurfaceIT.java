@@ -2,8 +2,6 @@ package eu.wohlben.qits.deployments.api;
 
 import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import eu.wohlben.qits.deployments.testdb.EmbeddedPg;
 import eu.wohlben.qits.servicemock.idp.MockIdp;
@@ -35,28 +33,11 @@ import org.junit.jupiter.api.Test;
  *       topology it names lived in two databases behind an HTTP call.
  * </ul>
  *
- * <p>It is also <b>the only test here that ever sees the client</b>. Quinoa is disabled by default
- * in test mode, so no {@code @QuarkusTest} in this repo has a client in it at all — a unit test
- * asserting something about what is served would pass against a process serving nothing. What the
- * SPA is actually served as is proven here or nowhere.
- *
- * <p><b>The client is served at the root</b> since this service got a host of its own
- * ({@code deployments.<env>.<domain>}). The segment survives only as the wire prefix, so
- * {@code /deployments/} is a 404 rather than a second door into the client, and an old bookmark is
- * the edge's problem, answered there with a redirect.
- *
- * <p><b>The segment moved to {@code /deployments} on 2026-09-26, and the retired one is now answered
- * by a 404.</b> {@code /platform-deployments} was rewritten onto the live prefix for exactly one
- * release by an {@code api/LegacyPrefixReroute} filter; that class and its declaration in {@code
- * routes:} are gone, and the test that probed the rewrite went with them. Its entry in {@code
- * quarkus.quinoa.ignored-path-prefixes} did NOT go, and {@link
- * #aPathUnderTheRetiredPrefixIsNeverTheClient} is why: with nothing rewriting the prefix, every path
- * under it names no route, and Quinoa's catch-all answers a path naming no route with {@code
- * index.html} at 200. So there are three claims here only a packaged process can make — the live
- * prefix answering, a path under it naming no route being a 404 rather than the client, and the same
- * of the retired prefix. {@code quarkus.rest.path} and {@code
+ * <p><b>The segment moved to {@code /deployments} on 2026-09-26, and the retired one is a
+ * 404.</b> {@code /platform-deployments} was rewritten onto the live prefix for one release by an
+ * {@code api/LegacyPrefixReroute} filter; that class is gone. {@code quarkus.rest.path} and {@code
  * quarkus.http.non-application-root-path} are build-time settings baked into the artifact, so
- * nothing else here can check any of them.
+ * nothing else here can check them.
  *
  * <p>No deployment is driven here: that needs a swarm, and the packaged process carries the real
  * {@link eu.wohlben.qits.deployments.swarmhost.SwarmDeploymentDriver}. The container
@@ -70,15 +51,8 @@ public class PdPackagedSurfaceIT {
 
   private static final String SEGMENT = "/deployments";
 
-  /**
-   * The retired spelling. It is here because this service must answer a 404 under it rather than the
-   * client — see {@link #aPathUnderTheRetiredPrefixIsNeverTheClient} — and NOT because anything
-   * serves it. Deleting this constant is deleting that claim.
-   */
+  /** The retired spelling. Nothing serves it; a path under it is a 404. */
   private static final String LEGACY_SEGMENT = "/platform-deployments";
-
-  /** What the client's index.html spells now that it is mounted at the root of its own host. */
-  private static final String BASE_HREF = "<base href=\"/\">";
 
   /**
    * Hands the launched artifact its databases the way a deployment does — as the generic resource
@@ -161,107 +135,27 @@ public class PdPackagedSurfaceIT {
   }
 
   @Test
-  public void theClientIsServedAtTheRoot() {
-    given().when().get("/").then().statusCode(200).contentType(ContentType.HTML);
-  }
-
-  /**
-   * The one spelling no build here can check any other way: the client's own baseHref, set in
-   * qits-spa-deployments' angular.json. The client is mounted at the root of this service's host, so
-   * the value is {@code /} — and a page served with anything else loads and then fetches its own
-   * JavaScript from somewhere nothing serves: green build, blank screen.
-   */
-  @Test
-  public void theClientAsksForItsAssetsAtTheRoot() {
-    String index = given().when().get("/").then().statusCode(200).extract().asString();
-    assertTrue(index.contains(BASE_HREF), "index.html does not carry " + BASE_HREF);
-  }
-
-  @Test
-  public void aDeepLinkFallsBackToTheClientSoItsRouterOwnsIt() {
-    given().when().get("/some/route").then().statusCode(200).contentType(ContentType.HTML);
-
-    // The project-scoped form of the one page. `/qits` is an address the client routes and the
-    // server knows nothing about, and it has to survive a reload like any other.
-    given().when().get("/qits").then().statusCode(200).contentType(ContentType.HTML);
-  }
-
-  @Test
-  public void theWireSegmentIsNoDoorIntoTheClient() {
-    // The whole /deployments prefix is in quarkus.quinoa.ignored-path-prefixes, so nothing under it
-    // is rerouted to index.html.
+  public void theBareSegmentIsA404() {
     given().when().get(SEGMENT).then().statusCode(404);
-    String body = given().when().get(SEGMENT + "/").then().statusCode(404).extract().asString();
-    assertFalse(
-        body.contains(BASE_HREF), "the wire segment must not serve the client; got: " + body);
+    given().when().get(SEGMENT + "/").then().statusCode(404);
   }
 
-  /**
-   * A path under the RETIRED prefix is a 404 and never the client, which is the second entry in
-   * {@code quarkus.quinoa.ignored-path-prefixes} doing the only job it has left.
-   *
-   * <p>This is the assertion that was missing when the reroute was deleted, and its absence shipped
-   * the defect qits-380 was filed about. While {@code api/LegacyPrefixReroute} existed it rewrote
-   * the prefix before Quinoa's catch-all could see it, so the entry only mattered for a legacy path
-   * naming no route. With the reroute gone, EVERY path under the retired prefix names no route — so
-   * the catch-all claims the whole prefix, and {@code /platform-deployments/api/environments} came
-   * back {@code 200 text/html} carrying index.html on the deployed {@code 2026.926.170022}. A
-   * machine parses that as data, and every machine caller of this service dials the wire alias
-   * directly, so nothing in front of the process would catch it.
-   *
-   * <p>Both surfaces are probed because the one prefix covers both, and the assertion is "404, and
-   * not the CLIENT" for the reason its live-prefix sibling gives: what answers is Vert.x' own stock
-   * page, which is {@code text/html} and correct.
-   */
   @Test
-  public void aPathUnderTheRetiredPrefixIsNeverTheClient() {
-    String index = given().when().get("/").then().statusCode(200).extract().asString();
-
+  public void aPathUnderTheRetiredPrefixIsA404() {
     for (String path :
         List.of(
             LEGACY_SEGMENT + "/api/environments",
             LEGACY_SEGMENT + "/api/nope",
             LEGACY_SEGMENT + "/q/health/ready")) {
-      String body = given().when().get(path).then().statusCode(404).extract().asString();
-      assertFalse(
-          body.equals(index),
-          "the retired prefix must not be answered with the client at " + path + "; got: " + body);
-      assertFalse(
-          body.contains(BASE_HREF),
-          "the retired prefix must not be answered with the client at " + path + "; got: " + body);
+      given().when().get(path).then().statusCode(404);
     }
   }
 
   @Test
-  public void aMistypedMachinePathIsNeverTheClient() {
-    // The whole reason quarkus.quinoa.ignored-path-prefixes is set: without the segment in that
-    // list this answers 200 with index.html, and qits-ci's intake — which swallows delivery
-    // failures at debug — would parse the client's not-found page as an accepted delivery.
-    //
-    // The assertion is "404, and not the CLIENT" rather than "404, never HTML", because what comes
-    // back here is Vert.x' own stock `<h1>Resource not found</h1>` — text/html, and correct. Every
-    // sibling answers a mistyped machine path the same way; asserting on the content type alone
-    // would fail against the right behaviour while still passing against the wrong one.
-    String index = given().when().get("/").then().statusCode(200).extract().asString();
-
-    String body =
-        given().when().get(SEGMENT + "/api/nope").then().statusCode(404).extract().asString();
-    assertFalse(
-        body.equals(index),
-        "a mistyped machine path must not be answered with the client; got: " + body);
-
-    // /q is the other half of what the one prefix covers — this pins that the single absolute entry
-    // did not lose it.
-    String underQ =
-        given().when().get(SEGMENT + "/q/health/nope").then().statusCode(404).extract().asString();
-    assertFalse(
-        underQ.equals(index),
-        "a mistyped non-application path must not be answered with the client; got: " + underQ);
-
-    // The edge path-routes verbatim by prefix, so there is no unprefixed form to fall back to — and
-    // at the root an unprefixed /api/environments is the CLIENT's ground, which is why the check is
-    // that it never answers as the API.
-    given().when().get("/api/environments").then().statusCode(200).contentType(ContentType.HTML);
+  public void aMistypedMachinePathIsA404() {
+    // qits-ci's intake swallows delivery failures at debug, so a mistyped path must be a plain 404.
+    given().when().get(SEGMENT + "/api/nope").then().statusCode(404);
+    given().when().get(SEGMENT + "/q/health/nope").then().statusCode(404);
   }
 
   @Test

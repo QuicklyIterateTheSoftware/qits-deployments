@@ -20,17 +20,10 @@
 
          A DEPLOYABLE APP, not a library JAR — <packaging>quarkus</packaging> binds augmentation
          into the lifecycle so it cannot be silently misplaced (the migration-deployables-plan.md
-         reasoning, verbatim from the siblings). It serves its own client: src/main/webui is the
-         qits-spa-deployments submodule, which Quinoa builds into this artifact during augmentation, so one
-         process answers / (the client) and /deployments/api (the wire surface) and the gateway needs
-         no second upstream. The wire segment was /platform-deployments until 2026-09-26; only the
+         reasoning, verbatim from the siblings). It serves no UI; the UI is qits-landing-app. The wire
+         segment was /platform-deployments until 2026-09-26; only the
          published coordinates below still carry that word, and they are not addresses.
-
-         NEVER let quarkus-undertow onto this classpath. Its presence breaks Quinoa's production
-         static serving — the client 404s from a build that was green — and it arrives transitively
-         from anything servlet-shaped. `./mvnw -pl service -am dependency:tree | grep -i undertow`
-         before adding a dependency that sounds like a web framework
-         (docs/project-setup-quinoa-angular.md in the qits superproject). -->
+-->
     <artifactId>qits-platform-deployments-service</artifactId>
     <name>qits-platform-deployments :: service</name>
     <packaging>quarkus</packaging>
@@ -119,9 +112,7 @@
 
                  Two extensions are NEW to this deployable and arrive with it: quarkus-scheduler
                  (the outbox and catch-up sweeps) and quarkus-websockets-next (the stream client;
-                 it registers no route of its own, so quarkus.quinoa.ignored-path-prefixes is
-                 unchanged). quarkus-undertow stays absent, as Quinoa requires:
-                 `./mvnw -pl service -am dependency:tree | grep -i undertow` is still empty. -->
+                 it registers no route of its own). -->
             <groupId>${project.groupId}</groupId>
             <artifactId>qits-eventstream</artifactId>
         </dependency>
@@ -174,15 +165,6 @@
             <!-- @Valid on the intake, environment and service payloads. -->
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-hibernate-validator</artifactId>
-        </dependency>
-        <dependency>
-            <!-- The Angular SPA in src/main/webui (a submodule on qits-spa-deployments's main): Quinoa runs
-                 its npm build during augmentation and registers the output as static resources.
-                 Quinoa is in NO BOM, so the version is pinned — in the ROOT pom's
-                 dependencyManagement, with the reasoning for 2.8.2 beside the property. Its build
-                 needs an npm and a node on PATH; see the note in application.properties. -->
-            <groupId>io.quarkiverse.quinoa</groupId>
-            <artifactId>quarkus-quinoa</artifactId>
         </dependency>
         <dependency>
             <!-- @Operation(hidden = true): the build-succeeded intake is a wire/system API and

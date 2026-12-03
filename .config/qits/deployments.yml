@@ -117,7 +117,7 @@ routes: /deployments
 # THE PARSER SHIPPED FIRST, and so did the SPA. A spec is fetched at the BUILT sha and an unknown key
 # fails a deployment, so this key could only land after the deployer that reads it was released — and
 # a navigation row that leads to a route the embedded client does not have is a 404 in the menu,
-# which is why this line moves in the same commit as the webui gitlink that carries the page.
+# which is why this line moved in the same commit as the (since removed) webui gitlink.
 navigation-entries: platform.Deployments:4, project.detail.Deployment Requests:5=deployment-requests
 
 # Resources this component declares; qits-deployments provisions them before the container starts

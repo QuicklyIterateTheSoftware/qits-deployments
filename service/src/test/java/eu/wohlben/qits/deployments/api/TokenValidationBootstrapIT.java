@@ -66,13 +66,8 @@ import org.junit.jupiter.api.TestMethodOrder;
  * been the other candidate and is worse on every count: it has docker side effects.
  *
  * <p><b>ITs are skipped by default here and this one does NOT flip that</b>, unlike qits-githost's
- * namesake. {@code skipITs} is {@code true} in the root pom because {@link PdPackagedSurfaceIT} is
- * this module's other integration test and half of it is about the CLIENT — the base href, the deep
- * links, the fallback that must not swallow a machine path — which the userflow pipeline
- * deliberately does not build ({@code -Dquarkus.quinoa=false}, since the qits-spa-deployments
- * submodule arrives empty in a step container). A blanket {@code -DskipITs=false} would make that
- * run red on a test that is right. {@code .config/qits/ci-event-userflows.yml} names the story
- * classes instead, which is also what keeps the userflow pipeline about the stories and nothing
+ * namesake. {@code skipITs} is {@code true} in the root pom; {@code .config/qits/userflow-stories}
+ * names the story classes instead, which keeps the userflow pipeline about the stories and nothing
  * else.
  */
 @QuarkusIntegrationTest

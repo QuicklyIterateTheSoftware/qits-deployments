@@ -31,14 +31,7 @@ The one thing the suite does start is a **postgres of its own**: the component's
 and `testdb/EmbeddedPg` spawns zonky's real binaries as a child process. A maven dependency, not a
 container — the rule is no docker, and it still holds.
 
-**Which command is the gate depends on whether you have the client** (`git clone … && git submodule
-update --init`):
-
-- `./mvnw test` — needs **neither node nor the webui submodule**. Quinoa is disabled by default in
-  test mode, so every `@QuarkusTest` here passes against an empty `webui/` on a machine with no node.
-- `./mvnw verify` — runs `package` on its way to failsafe, and `package` is where Quinoa augments. So
-  verify needs **both**, and against an uninitialised submodule it fails with
-  `No package.json found in Web UI directory: 'src/main/webui'`.
+`./mvnw verify` is the gate. It needs no node: the UI is qits-landing-app, not this repository.
 
 Always `clean verify`, and the suite takes a free port —
 `service/src/test/resources/application.properties` sets `quarkus.http.test-port=0`, because on the
@@ -2157,9 +2150,7 @@ the caller. A filter rather than a duplicated `@Path` tree because half of what 
 segment is not JAX-RS at all: `/deployments/q` is Quarkus' own non-application root, and the
 readiness endpoint under it is what a self-deploy's gate curls. **That WARN was the cutover's
 inventory**, and the last caller on it was this service's own SPA; the frontend was released with the
-new path as `2026.926.151155`, so the class, the second entry in
-`quarkus.quinoa.ignored-path-prefixes` and the second prefix in `routes:` went together on
-2026-09-26. Do not re-add a compatibility rewrite here: a prefix answered by a filter is a prefix
+new path as `2026.926.151155`, so the class and the second prefix in `routes:` went together on 2026-09-26. Do not re-add a compatibility rewrite here: a prefix answered by a filter is a prefix
 nobody has to migrate off.
 
 **Nothing on this surface is open, and the role says who a caller is meant to be.** Every endpoint
@@ -2245,52 +2236,14 @@ there is no address of the deployer in that file at all), and the ordinary door 
 path is a contract with whatever replays it — the bootstrap and an operator — rather than with a
 configured client, and there is no compatibility rewrite standing behind it any more.
 
-**A new machine surface outside `/deployments` needs a line in
-`quarkus.quinoa.ignored-path-prefixes`, in the same commit.** Quinoa's SPA fallback is a catch-all
-registered near-last, so a real route still wins — but a path matching *no* route is rerouted to
-`index.html` and answers `200 text/html`, which a machine client parses as data. Setting the key
-**replaces** Quinoa's derivation rather than extending it, and the values are matched **after**
-`ui-root-path` is stripped — which is `/` here, so they are written **absolutely**. The first entry
-is `/deployments`, and it covers `/api` and `/q` by prefix; a route outside that segment needs its
-own. `@WebSocket` or anything on the Vert.x router takes a literal path and needs one too.
+**There is no UI here (qits-3046).** The nested Quinoa client was removed; the UI is
+qits-landing-app. The host root answers 404, and so does any path under the retired
+`/platform-deployments` prefix, because nothing routes there.
 
-**The second entry is `/platform-deployments`, the RETIRED prefix, and it is permanent.** This list
-is not "the prefixes this service serves" — it is "the prefixes a machine may dial", and a retired
-one belongs on it while anything might still ask for it. It was removed in the commit that deleted
-the reroute, on the reasoning that it only ever covered the one failure the rewrite could not, and
-**that was wrong and measured wrong on the deployed `2026.926.170022`**: while the reroute existed it
-rewrote the prefix before Quinoa could see it, so only a legacy path naming no route reached the
-catch-all; with the reroute gone, *every* path under the prefix names no route, so the catch-all
-claimed the lot and `/platform-deployments/api/environments` answered `200 text/html` with
-`index.html`. That is precisely the defect qits-380 was filed about, recreated by tidying the line
-away. `routes:` staying single-entry is right — the edge should route nothing there — and it protects
-nothing here, because every machine caller of this service dials the wire alias and never traverses
-the edge. Taking the entry out again needs positive evidence that nothing dials the old prefix, which
-no log can give now that the reroute's WARN is gone.
-`PdPackagedSurfaceIT.aPathUnderTheRetiredPrefixIsNeverTheClient` is the guard.
-
-## The client, and where the segment lives
-
-`service/src/main/webui` is the **qits-deployments-frontend** submodule. This service has a host of
-its own, so the client is served at `/` and its `angular.json` sets `baseHref: /` — there is no
-segment in the client at all. Its calls in `api/cd-api.ts` were `/platform-deployments/api/…`
-**hardcoded**, and that repository did not move with this one: for one release every page load of the
-client was a WARN in this service's log, which is what `api/LegacyPrefixReroute` existed to count. It
-was the last entry on that inventory, and the frontend was released with the new path as
-`2026.926.151155` — which is what let the reroute be deleted. The gitlink here is bumped by the
-ordinary maintenance path, not by this change.
-
-The LIVE segment is spelled in **four** places, all of them in this repository:
-`quarkus.quinoa.ignored-path-prefixes`, `quarkus.rest.path`,
-`quarkus.http.non-application-root-path` and `routes:` in `.config/qits/deployments.yml`. Three
-spellings of the RETIRED one existed for the length of the cutover and came out on 2026-09-26 — the
-second `routes:` entry, the `health_path:` override and `api/LegacyPrefixReroute` — and **a fourth
-stays for good**: the second value in `quarkus.quinoa.ignored-path-prefixes`, which is what makes the
-retired prefix a 404 rather than the client now that nothing rewrites it. See the section above for
-why removing it shipped the defect once. `PdPackagedSurfaceIT` probes the served base href, the
-scoped deep link, `/deployments/` answering 404 rather than a second copy of the client, a path under
-the live prefix naming no route answering 404 rather than the client on BOTH surfaces under it, and
-the same of the retired prefix.
+The LIVE segment is spelled in **three** places, all of them in this repository:
+`quarkus.rest.path`, `quarkus.http.non-application-root-path` and `routes:` in
+`.config/qits/deployments.yml`. `PdPackagedSurfaceIT` probes the live prefix, a mistyped path under
+it answering 404, and the retired prefix answering 404.
 
 ## The event side: a RELEASE is the only trigger
 
@@ -3629,10 +3582,7 @@ last place the question could be asked.
 
 ## Dependencies
 
-**The client is the only submodule.** `service/src/main/webui` is
-qits-deployments-platform-frontend; `git submodule update --init` is half of a clone here, and both
-pipelines (`.config/qits/ci-event-release-request.yml`, `.config/qits/ci-event-release.yml`) run it
-for that reason. Shared auth comes from the platform
+**There are no submodules.** Shared auth comes from the platform
 Maven repository as `qits-auth-core`, and the event bus client as `qits-eventstream` — ordinary
 Maven dependencies, never gitlinks.
 
@@ -3656,7 +3606,7 @@ train step rewrites it.
 
 **`qits-eventstream` brings two extensions new to this deployable** — `quarkus-scheduler` (the
 outbox and catch-up sweeps) and `quarkus-websockets-next` (the stream client, which registers no
-route, so `quarkus.quinoa.ignored-path-prefixes` is unchanged) — and one **mandatory deployment
+route) — and one **mandatory deployment
 resource**, below.
 
 **`quarkus-oidc-client` is back** (qits-1331, epic qits-543). It left with qits-configuration in
@@ -3672,17 +3622,6 @@ name again; those names are also still read as raw env (`${…}`) by the `qits` 
 provisioner's id/secret chain and by `BootResourceRegistration`. The mint is pacted
 (`Contracts.TOKEN_MINT`, run by `IdpTokenMintPactTest`), and the story stub answers `/idp/token`
 without drawing it (`StoryPeers` says why).
-
-**`quarkus-undertow` must never be on the classpath.** Its presence breaks Quinoa's production static
-serving — the client 404s from a build that was green — and it arrives *transitively* from anything
-servlet-shaped:
-
-    ./mvnw -pl service -am dependency:tree | grep -i undertow
-
-**Quinoa is in no BOM**, so its version is pinned by hand in the root pom's properties. 2.8.2 is the
-last release built against a Quarkus *older* than the platform's 3.34.6; 2.8.3 is built against
-3.36.2, ahead of us. Bump only when the platform's Quarkus passes the version a release is built
-against.
 
 ## Tests
 
@@ -3764,9 +3703,6 @@ against.
   `qits.deployments.container-runtime` at a binary that does not exist, which keeps it
   free of host side effects and proves every driver call degrades to a warning rather than a
   failure.
-- **`PdPackagedSurfaceIT` is also the only test that ever sees the client.** Quinoa is disabled in
-  test mode, so no `@QuarkusTest` here has a client at all — a unit test asserting anything about the
-  segment would pass against a process serving nothing.
 - **`TokenValidationBootstrapIT` is the second packaged IT and the first class of the userflow
   catalogue.** It opens the gate — `qits.auth.machine.required=true`, which is what turns the shipped
   `quarkus.oidc.tenant-enabled=${qits.auth.machine.required:false}` on — and points
@@ -3853,10 +3789,8 @@ Six things about how they are built, each easy to undo by accident:
 
 - **`skipITs` stays `true` in the root pom and the userflow pipeline opts in by name**
   (`-DskipITs=false "-Dit.test=TokenValidationBootstrapIT,DeploymentConfigurationIT,BuildDeploymentIT,PlatformOverviewIT,AccessRefusalIT"`).
-  That run passes `-Dquarkus.quinoa=false` — the step container's clone does not recurse, so
-  `service/src/main/webui` arrives empty — and half of `PdPackagedSurfaceIT` is about the client, so
-  a blanket opt-in would make it red on a test that is right. **A new story class joins that comma
-  list in the commit that adds it**, or it never runs in CI.
+  **A new story class joins `.config/qits/userflow-stories` in the commit that adds it**, or it
+  never runs in CI.
 - **Both poms that name zonky architectures carry the `-alpine` binaries as a fourth arch**
   (`deployments/`, `service/`). The CI step containers are Alpine (musl) and `verify` there is the
   whole reactor; a missing arch resolves fine and then fails mid-suite with no binary for the
@@ -3864,37 +3798,12 @@ Six things about how they are built, each easy to undo by accident:
 
 ## The image and the pipeline
 
-`docker/Dockerfile` and `.config/qits/ci-event-release.yml` are two halves of one thing (the gating
-step of `ci-event-release-request.yml` is the same two halves, minus the push), and the seam
-between them is the only reason either is interesting: **the client cannot be built inside a docker
-build.** It depends on `@qits/ui-components`, which lives only on the platform's own npm registry,
-and a `RUN` step reaches the public internet but reaches that registry by no address at all. So the
-pipeline step installs and builds the bundle, and the Dockerfile's builder stage neuters Quinoa's
-install/ci/build commands to `--version` and packages what it was handed.
-
-Four things follow, each load-bearing:
-
-- **`.dockerignore` does NOT exclude the client's `dist/`.** That departs from the platform's Quinoa
-  reference — here `dist/` is the payload, and excluding it fails the build at the `test -f` guard.
-- **The two `package-manager-install` flags exist only on the Dockerfile's `mvnw` line**, because the
-  Mandrel builder image ships no node. They must never go into `application.properties`: a local or
-  CI build must use the node on `PATH`, so no build silently downloads a toolchain. `22.22.0` is the
-  platform pin.
-- **The bundle is `cp`'d onto itself before the build.** Quinoa *moves* `build-dir` rather than
-  copying it, and overlayfs cannot rename a directory that still lives in a lower image layer — it
-  answers EXDEV and the JDK's fallback refuses a non-empty directory, dying with
-  `DirectoryNotEmptyException` seconds in. The `cp` re-materialises it in the layer that is about to
-  move it, which is why it has to be in that same `RUN`.
 - **The build runs on the PLATFORM BUILDER, and no `--network` flag exists to argue about.**
   `build: true` + buildctl replaced `docker: true` + `docker build --network host` (the wrapper's
   qits-buildkit-plan.md): a RUN executes in the builder's namespace on the platform network, so the
   maven registry rides in as a `QITS_DOMAIN` build-arg, from which `https://registry.qits.$QITS_DOMAIN/artifacts/maven/maven`
-  is derived — and the old host-networking doctrine retired with the host-daemon build.
-
-The pipeline also rewrites `package-lock.json`'s `resolved` **origins** before `npm ci`: npm fetches
-tarballs by the absolute URL in the lockfile and ignores the configured registry, and npm's own
-`--replace-registry-host` is broken for a registry mounted under a path prefix. The committed
-lockfile keeps the developer-host origin, which is correct locally.
+  is derived — and the old host-networking doctrine retired with the host-daemon build. No node and
+  no client bundle are involved: the UI is qits-landing-app.
 
 **This repo is its own deployer**, and it is an ordinary service in the one tier like everything
 else. Its `.config/qits/deployments.yml` still carries `deployment_target: platform`, which is read

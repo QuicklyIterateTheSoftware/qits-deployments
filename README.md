@@ -680,17 +680,13 @@ health-path convention derives from its application name.
 was rewritten onto the live one for exactly one release by `api/LegacyPrefixReroute`, which WARNed
 once per request naming the path and the caller, while `routes:` declared both prefixes so the edge
 kept routing the old one here. That WARN was the inventory: the last caller on it was this service's
-own SPA, the frontend was released with the new path as `2026.926.151155`, and the reroute, the
+old SPA, the frontend was released with the new path as `2026.926.151155`, and the reroute, the
 second `routes:` entry and the `health_path:` override in the spec went together.
 
-**`quarkus.quinoa.ignored-path-prefixes` still lists both, and that entry is permanent.** It went
-with the others for one release and had to come back: with nothing rewriting the prefix, every path
-under it names no route, and Quinoa's SPA fallback answers a path naming no route with `index.html`
-at 200 — so the retired prefix served the client instead of failing, which is the defect this whole
-change was about. The live segment is spelled in **four** places, all of them in this repository:
-`quarkus.rest.path`, `quarkus.http.non-application-root-path`,
-`quarkus.quinoa.ignored-path-prefixes` and `routes:` in the spec; the retired one survives in the
-second value of that one key. The health path is derived, not declared — the file's own
+**There is no UI here.** The UI is qits-landing-app; this service's host root answers 404, and so
+does any path under the retired prefix. The live segment is spelled in **three** places, all of them
+in this repository: `quarkus.rest.path`, `quarkus.http.non-application-root-path` and `routes:` in
+the spec. The health path is derived, not declared — the file's own
 `routes: /deployments` and the convention run on the application name `qits-deployments` both give
 `/deployments/q/health/ready`, which is the path served.
 
@@ -968,11 +964,9 @@ the bootstrap seeds it, or a person loads it onto the node by hand.
 ## Building it
 
     git clone … && cd qits-deployments-platform-service
-    git submodule update --init          # the web client
     ./mvnw clean verify
 
 A clone of this repo alone builds and tests green — no monorepo, no docker, no credentials. The two
-seams that reach outside the process are faked in the suite. `./mvnw test` needs neither node nor
-the client; `./mvnw verify` reaches `package`, where Quinoa augments, and needs both.
+seams that reach outside the process are faked in the suite. No node is needed.
 
 `AGENTS.md` carries the working conventions.
