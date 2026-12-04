@@ -63,12 +63,6 @@ class ClientCallGuardTest {
       if (client == EdgeBreakGlass.class) {
         continue;
       }
-      // The githost-go-api-reads toggle read (epic qits-3133): its pact waits for qits-toggles'
-      // golden masters of the new slugs (qits-toggles-service-rr-17); the whole class goes with
-      // qits-3168.
-      if (client == eu.wohlben.qits.deployments.githost.GithostGoToggle.class) {
-        continue;
-      }
       for (Method method : client.getDeclaredMethods()) {
         if (!Modifier.isPublic(method.getModifiers())
             || Modifier.isStatic(method.getModifiers())

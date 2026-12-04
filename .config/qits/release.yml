@@ -32,6 +32,8 @@ contracts:
     # version held (epic qits-2523). qits-egress is public and cannot reach this private service, so
     # the table is pushed rather than pulled.
     qits-egress-service: { packages: [maven] }
+    # GithostGoToggle's read of the githost-go-api-reads toggle (epic qits-3133; goes with qits-3168).
+    qits-toggles-service: { packages: [maven] }
 # THE SITE IS SPELLED, AND IT NAMES THE COMPONENT. `true` derives it from the REPOSITORY name,
 # which would put the retired tier modifier in a storage id and then MOVE that id the day the
 # repository is renamed — a bundle's history stranded under a name nothing publishes to any
