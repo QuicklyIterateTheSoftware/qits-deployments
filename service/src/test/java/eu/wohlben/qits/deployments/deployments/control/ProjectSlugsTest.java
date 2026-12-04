@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -109,5 +110,34 @@ class ProjectSlugsTest {
     failure = null;
     now = now.plus(ProjectSlugs.REFRESH_FLOOR);
     assertEquals("qits", slugs.slugOf("8273c743-e0bb-4d93-90d4-391aa10d9151"));
+  }
+
+  @Test
+  void eitherFormIsResolvedToTheProjectUuid() {
+    // qits-3081: what a deployment request stores, whichever form the release named.
+    assertEquals("8273c743-e0bb-4d93-90d4-391aa10d9151", slugs.idOf("qits"));
+    assertEquals(
+        "8273c743-e0bb-4d93-90d4-391aa10d9151",
+        slugs.idOf("8273c743-e0bb-4d93-90d4-391aa10d9151"));
+    assertEquals(1, reads);
+  }
+
+  @Test
+  void anUnknownOrUnreadableProjectHasNoUuid() {
+    assertNull(slugs.idOf(null));
+    assertNull(slugs.idOf("stranger"));
+    failure = "qits-projects is down";
+    slugs.reset();
+    assertNull(slugs.idOf("qits"));
+  }
+
+  @Test
+  void theFormsOfAProjectAreItsValueUuidAndSlug() {
+    assertEquals(
+        Set.of("qits", "8273c743-e0bb-4d93-90d4-391aa10d9151"),
+        slugs.formsOf("8273c743-e0bb-4d93-90d4-391aa10d9151"));
+    assertEquals(Set.of("qits", "8273c743-e0bb-4d93-90d4-391aa10d9151"), slugs.formsOf("qits"));
+    assertEquals(Set.of("stranger"), slugs.formsOf("stranger"));
+    assertEquals(Set.of(), slugs.formsOf(" "));
   }
 }

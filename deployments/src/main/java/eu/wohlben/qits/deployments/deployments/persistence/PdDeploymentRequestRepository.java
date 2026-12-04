@@ -6,6 +6,7 @@ import eu.wohlben.qits.deployments.deployments.entity.PdDeploymentStatus;
 import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -80,9 +81,16 @@ public class PdDeploymentRequestRepository
    * <p>It is unscoped by tier on purpose. A project's releases enter at whatever tier the platform
    * designates, and the designation moves; a listing narrowed to today's entry tier would silently
    * lose everything asked for before it moved.
+   *
+   * <p>It takes every form one project is named by — its UUID and its slug (qits-3081). A request is
+   * stored under the UUID, but one written while qits-projects could not be read keeps the slug its
+   * release carried, and must still list.
    */
-  public List<PdDeploymentRequest> listByProjectNewestFirst(String projectId) {
-    return list("projectId = ?1 order by seq desc", projectId);
+  public List<PdDeploymentRequest> listByProjectNewestFirst(Collection<String> projectIds) {
+    if (projectIds.isEmpty()) {
+      return List.of();
+    }
+    return list("projectId in ?1 order by seq desc", projectIds);
   }
 
   /**
