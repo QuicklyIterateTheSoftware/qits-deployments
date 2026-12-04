@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import eu.wohlben.qits.deployments.deployments.control.FakeDeploymentDriver;
+import eu.wohlben.qits.deployments.deployments.control.FakeProjectDirectory;
 import eu.wohlben.qits.deployments.deployments.control.FakeSpecSource;
+import eu.wohlben.qits.deployments.deployments.control.ProjectSlugs;
 import eu.wohlben.qits.deployments.deployments.control.SpecSource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.http.ContentType;
@@ -41,11 +43,15 @@ public class PdDeploymentRequestApiTest {
 
   @Inject FakeDeploymentDriver driver;
   @Inject FakeSpecSource specs;
+  @Inject FakeProjectDirectory projects;
+  @Inject ProjectSlugs projectSlugs;
 
   @BeforeEach
   void reset() {
     driver.reset();
     specs.reset();
+    projects.reset();
+    projectSlugs.reset();
   }
 
   @Test
@@ -290,6 +296,53 @@ public class PdDeploymentRequestApiTest {
     // newer version, which needs nothing but this class's own door.
     specs.recover("repo-req-cap");
     release("repo-req-cap", "2026.903.114", environmentId, projectId, 14);
+  }
+
+  @Test
+  public void aReleaseNamingItsProjectByUuidOrSlugStoresTheUuidAndTheProjectListsBoth() {
+    // qits-3081, epic qits-2909: the publishers move SoftwareRelease's projectId from the UUID to
+    // the slug, and the project's Requests page asks ?projectId= by the UUID. Both forms are stored
+    // as the UUID, so the page keeps finding every new request whichever form the release carried.
+    String uuid = "0e1a6c4e-3081-4d5b-9c1e-0f0f0f0f3081";
+    projects.project(uuid, "proj-3081", null, null);
+    String environmentId = createEnvironment("req-slug");
+
+    release("repo-req-slug", "2026.903.201", environmentId, uuid, 1);
+    release("repo-req-slug", "2026.903.202", environmentId, "proj-3081", 2);
+
+    List<Map<String, Object>> byUuid = requestsOfProject(uuid);
+    assertEquals(
+        List.of("2026.903.202", "2026.903.201"),
+        byUuid.stream().map(r -> r.get("version")).toList(),
+        "the slug-named release lists under the UUID beside the UUID-named one");
+    for (Map<String, Object> request : byUuid) {
+      assertEquals(uuid, request.get("projectId"), "stored as the UUID: " + request);
+    }
+    assertEquals(
+        2, requestsOfProject("proj-3081").size(), "asking by the slug finds the same requests");
+  }
+
+  @Test
+  public void aSlugTheDirectoryCouldNotResolveIsKeptAndStillListsUnderTheUuid() {
+    // qits-3081: qits-projects unreachable at write time keeps the slug the release carried rather
+    // than losing the request; once the listing answers, the UUID query finds that row too — the
+    // same path any row stored under the slug before the change takes.
+    String uuid = "0e1a6c4e-3081-4d5b-9c1e-0f0f0f0f3082";
+    projects.project(uuid, "proj-3082", null, null);
+    projects.failListingWith("qits-projects is down");
+    String environmentId = createEnvironment("req-slug-down");
+
+    release("repo-req-slug-down", "2026.903.301", environmentId, "proj-3082", 1);
+    assertEquals(
+        "proj-3082",
+        onlyByRelease("repo-req-slug-down", "2026.903.301").get("projectId"),
+        "an unresolvable project is stored as the release named it");
+
+    projects.failListingWith(null);
+    projectSlugs.reset();
+    List<Map<String, Object>> byUuid = requestsOfProject(uuid);
+    assertEquals(1, byUuid.size(), "the slug-stored row lists under the UUID: " + byUuid);
+    assertEquals("2026.903.301", byUuid.get(0).get("version"));
   }
 
   @Test

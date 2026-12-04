@@ -3475,11 +3475,28 @@ public class DeployService implements ReleaseAnnouncements {
     request.deployHold = release.hold().requested();
     request.releaseRequestQualifiedId = release.hold().releaseRequestQualifiedId();
     request.repoId = release.repository() == null ? null : release.repository().repoId();
-    request.projectId = release.repository() == null ? null : release.repository().projectId();
+    request.projectId =
+        canonicalProjectId(
+            release.repository() == null ? null : release.repository().projectId());
     request.qualityGate = PdQualityGate.UNMET;
     request.createdAt = Instant.now();
     requests.persist(request);
     return request;
+  }
+
+  /**
+   * The project UUID a release's {@code projectId} names, whether it named the project by UUID or by
+   * slug (qits-3081, epic qits-2909): the project's Requests page asks {@code ?projectId=} by the
+   * UUID, so a row stored under the slug would vanish from it. A project the listing does not know,
+   * or a listing that cannot be read, keeps the value as the release carried it — never a reason to
+   * lose the request — and {@link #projectDeploymentRequests} still finds such a row by either form.
+   */
+  private String canonicalProjectId(String named) {
+    if (named == null || named.isBlank()) {
+      return named;
+    }
+    String id = projectSlugs.idOf(named);
+    return id != null ? id : named;
   }
 
   /** One {@code QUEUED} row. Inside {@link #queue}'s transaction, never on its own. */
@@ -5811,12 +5828,14 @@ public class DeployService implements ReleaseAnnouncements {
    * <p>{@link RequestLifecycle} is what decides which half a row is in, and the deployments it needs
    * are batch-loaded rather than fetched per row.
    *
-   * <p>An unknown project answers with an empty list. This component holds no project rows and
-   * resolves none — see {@code PdDeploymentRequestRepository.listByProjectNewestFirst}.
+   * <p>An unknown project answers with an empty list. This component holds no project rows — see
+   * {@code PdDeploymentRequestRepository.listByProjectNewestFirst} — but the project may be asked
+   * for by its UUID or its slug, and rows stored under either are found (qits-3081, through {@link
+   * ProjectSlugs#formsOf}).
    */
   public List<RequestWithDeployment> projectDeploymentRequests(String projectId) {
     List<RequestWithDeployment> joined =
-        withDeployments(requests.listByProjectNewestFirst(projectId));
+        withDeployments(requests.listByProjectNewestFirst(projectSlugs.formsOf(projectId)));
     List<RequestWithDeployment> answer = new ArrayList<>();
     int completed = 0;
     for (RequestWithDeployment entry : joined) {
