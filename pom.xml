@@ -123,7 +123,7 @@
              qits-maintenance bumps each when its consumer releases a changed pact. -->
         <qits.artifacts-service-pacts-qits-deployments-service.version>2026.1018.153037</qits.artifacts-service-pacts-qits-deployments-service.version>
         <qits.maintenance-service-pacts-qits-deployments-service.version>2026.1128.191745</qits.maintenance-service-pacts-qits-deployments-service.version>
-        <qits.bootstrap-cli-pacts-qits-deployments-service.version>2026.1019.84610</qits.bootstrap-cli-pacts-qits-deployments-service.version>
+        <qits.bootstrap-cli-pacts-qits-deployments-service.version>2026.1205.160033</qits.bootstrap-cli-pacts-qits-deployments-service.version>
         <qits.orchestrator-service-pacts-qits-deployments-service.version>2026.1129.83914</qits.orchestrator-service-pacts-qits-deployments-service.version>
         <qits.projects-service-pacts-qits-deployments-service.version>2026.1117.95124</qits.projects-service-pacts-qits-deployments-service.version>
         <qits.platform-access-monorepo-pacts-qits-deployments-service.version>2026.1128.185547</qits.platform-access-monorepo-pacts-qits-deployments-service.version>
