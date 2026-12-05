@@ -116,7 +116,7 @@
         <qits.artifacts-golden-masters.version>2026.1204.140944</qits.artifacts-golden-masters.version>
         <qits.edge-golden-masters.version>2026.1115.212737</qits.edge-golden-masters.version>
         <qits.egress-golden-masters.version>2026.1130.155946</qits.egress-golden-masters.version>
-        <qits.projects-golden-masters.version>2026.1204.152550</qits.projects-golden-masters.version>
+        <qits.projects-golden-masters.version>2026.1204.221920</qits.projects-golden-masters.version>
         <qits.toggles-golden-masters.version>2026.1204.164512</qits.toggles-golden-masters.version>
         <!-- THE CONSUMER PACTS ConsumerPactVerificationTest verifies (qits-1149): one jar per consumer
              that commits `pacts/<consumer>_qits-deployments-service.json`, test scope. Exact pins;
@@ -131,7 +131,7 @@
              `pacts/qits-landing-app_qits-deployments-service.json`. -->
         <qits.landing-app-pacts-qits-deployments-service.version>2026.1123.90130</qits.landing-app-pacts-qits-deployments-service.version>
         <!-- The one golden-master reader for Java consumers, from qits-integrations-quarkus. -->
-        <qits.pact-consumer.version>2026.1106.507</qits.pact-consumer.version>
+        <qits.pact-consumer.version>2026.1205.2328</qits.pact-consumer.version>
         <qits.maven.repository.url>https://registry.qits.wohlben.eu/artifacts/maven/maven</qits.maven.repository.url>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
