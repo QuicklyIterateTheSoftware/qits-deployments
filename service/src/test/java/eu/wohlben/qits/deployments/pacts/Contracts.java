@@ -20,8 +20,6 @@ import eu.wohlben.qits.deployments.egresshost.EgressGrantClients;
 import eu.wohlben.qits.deployments.egresshost.HttpEgressGrantClient;
 import eu.wohlben.qits.deployments.githost.GitHostSources;
 import eu.wohlben.qits.deployments.githost.GitHostSpecSource;
-import eu.wohlben.qits.deployments.githost.GithostGoToggle;
-import eu.wohlben.qits.deployments.githost.GithostGoToggles;
 import eu.wohlben.qits.deployments.githost.IdpGitHostBearer;
 import eu.wohlben.qits.deployments.idphost.HttpIdpClientProvisioner;
 import eu.wohlben.qits.deployments.idphost.IdpStub;
@@ -45,7 +43,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * <b>Every JSON REST call qits-deployments-service makes to another qits service</b> (ticket
@@ -66,9 +63,7 @@ import java.util.Optional;
  *   <li>{@link #EGRESS} — {@code HttpEgressGrantClient}'s push of the egress grant table to
  *       qits-egress and its read of the version qits-egress holds (epic qits-2523);
  *   <li>{@link #PROJECTS} — {@code HttpProjectDirectory}'s reads of the projects, each project's
- *       wrapper and a repository's name, for the projects' egress grants (qits-2659);
- *   <li>{@link #TOGGLES} — {@code GithostGoToggle}'s read of {@code githost-go-api-reads} (epic
- *       qits-3133; goes with qits-3168).
+ *       wrapper and a repository's name, for the projects' egress grants (qits-2659).
  * </ul>
  *
  * <p>The bus library qits-eventstream owns its catch-up and publish pact, so no events row is here.
@@ -701,39 +696,8 @@ public final class Contracts {
                           recorded.params().get("qualifiedId"),
                           recorded.body().path("reason").asText())));
 
-  // --- qits-toggles ----------------------------------------------------------------------------
-
-  static final GoldenMasters TOGGLES_MASTERS =
-      GoldenMasters.of("qits-toggles-service", "qits-toggles");
-
-  /**
-   * The spec read asks {@code githost-go-api-reads} first (epic qits-3133). The row names the
-   * concrete slug, so qits-toggles' retirement run sees the toggle in use. TEMPORARY: goes with
-   * qits-3168.
-   */
-  public static final Contract TOGGLES =
-      Contract.of(
-          TOGGLES_MASTERS,
-          Check.of(
-              GithostGoToggle.class,
-              "goBase",
-              GoldenInteraction.of(
-                      Trigger.event("SoftwareRelease"),
-                      "toggle githost-go-api-reads is declared",
-                      "getToggleBoolean")
-                  .header("Authorization", "{authorization}")
-                  .consumes("$"),
-              (url, recorded) -> {
-                String bearer = recorded.params().get("authorization").substring("Bearer ".length());
-                // The pact binds the recorded bare `false` itself now (qits-3173): a `type`
-                // matcher at `$` with the JSON Content-Type, so the mock answers JSON `false` and
-                // GithostGoToggle reads that body text as "false", same as the recording.
-                // Off either way: the spec read stays on today's githost.
-                assertEquals(Optional.empty(), GithostGoToggles.at(url, bearer).goBase());
-              }));
-
   /** Every contract this repository holds. */
   public static List<Contract> all() {
-    return List.of(IDP, GITHOST, ARTIFACTS, EDGE, EGRESS, PROJECTS, TOGGLES);
+    return List.of(IDP, GITHOST, ARTIFACTS, EDGE, EGRESS, PROJECTS);
   }
 }
