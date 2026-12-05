@@ -44,7 +44,8 @@ import org.jboss.logging.Logger;
  * quarkus-oidc-client logs the transport exception and throws {@code new
  * OidcClientException("OIDC Server is not available")} with no cause, so that exact literal ({@link
  * #TRANSPORT_FAILURE}) is the only signal there is. {@code IdpTokenBreakGlassTest} drives the real
- * client against a refused port, so an upgrade that rewords it fails a test.
+ * client against an edge that drops the connection unanswered, so an upgrade that rewords it fails
+ * a test.
  *
  * <p><b>A 502/503/504 from the edge does NOT take the break-glass here, and that is a known gap
  * rather than a choice.</b> A non-200 token answer is an {@code OidcClientException} whose message is
@@ -58,8 +59,12 @@ public class IdpGitHostBearer implements GitHostBearer {
 
   private static final Logger LOG = Logger.getLogger(IdpGitHostBearer.class);
 
-  /** The mint is not the read: this bounds the hop to idp, not the hop to qits-githost. */
-  private static final Duration TOKEN_TIMEOUT = Duration.ofSeconds(5);
+  /**
+   * The mint is not the read: this bounds the hop to idp, not the hop to qits-githost. 5S shipped;
+   * a test lengthens it so a busy node is not mistaken for a down idp (qits-3239).
+   */
+  @ConfigProperty(name = "qits.deployments.idp.token-timeout", defaultValue = "5S")
+  Duration tokenTimeout;
 
   @ConfigProperty(name = "quarkus.oidc-client.qits.client-enabled")
   boolean enabled;
@@ -105,7 +110,7 @@ public class IdpGitHostBearer implements GitHostBearer {
     }
     try {
       return Optional.ofNullable(
-              tokens.getTokens(oidcClient).await().atMost(TOKEN_TIMEOUT).getAccessToken())
+              tokens.getTokens(oidcClient).await().atMost(tokenTimeout).getAccessToken())
           .filter(value -> !value.isBlank());
     } catch (RuntimeException e) {
       if (edgeUnavailable(e)) {
@@ -127,7 +132,7 @@ public class IdpGitHostBearer implements GitHostBearer {
           "edge unavailable; using internal address for %s (token mint: %s; trying %s)",
           IDP_APPLICATION, edgeFailure.toString(), internalAuthServerUrl());
       return Optional.ofNullable(
-              internalTokens.getTokens(client).await().atMost(TOKEN_TIMEOUT).getAccessToken())
+              internalTokens.getTokens(client).await().atMost(tokenTimeout).getAccessToken())
           .filter(value -> !value.isBlank());
     } catch (RuntimeException e) {
       LOG.warnf(
@@ -162,7 +167,7 @@ public class IdpGitHostBearer implements GitHostBearer {
                   .id(BREAK_GLASS_CLIENT_ID)
                   .authServerUrl(internalAuthServerUrl())
                   .build();
-          existing = oidcClients.newClient(copy).await().atMost(TOKEN_TIMEOUT);
+          existing = oidcClients.newClient(copy).await().atMost(tokenTimeout);
           internalClient = existing;
         }
       }
