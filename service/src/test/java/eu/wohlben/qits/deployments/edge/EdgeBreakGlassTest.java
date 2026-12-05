@@ -71,7 +71,7 @@ class EdgeBreakGlassTest {
     edge = new Stub();
     internal = new Stub();
     breakGlass = new EdgeBreakGlass();
-    breakGlass.redirect("qits-githost", internal.url());
+    breakGlass.redirect(GitHostSpecSource.GIT_HOST_APPLICATION, internal.url());
     breakGlass.redirect("qits-idp", internal.url());
   }
 
@@ -108,8 +108,34 @@ class EdgeBreakGlassTest {
             .anyMatch(
                 line ->
                     line.contains("edge unavailable; using internal address for")
-                        && line.contains("qits-githost")),
+                        && line.contains(GitHostSpecSource.GIT_HOST_APPLICATION)),
         warnings.toString());
+  }
+
+  @Test
+  void theSecondDoorIsTheGoGithostNotTheOldJavaOne() throws IOException {
+    // After the cutover (qits-3156) the Java githost's wire alias may still answer, with stale
+    // data. The fallback must never ask it.
+    assertEquals("qits-githost-goservice", GitHostSpecSource.GIT_HOST_APPLICATION);
+    EdgeBreakGlass derived = new EdgeBreakGlass();
+    derived.environment = "dev";
+    assertEquals(
+        "http://dev-qits-githost-goservice:8080",
+        derived.internalBase(GitHostSpecSource.GIT_HOST_APPLICATION));
+
+    try (Stub javaGithost = new Stub()) {
+      javaGithost.answer(() -> new Answer(200, Map.of(), "update_order: start-first\n"));
+      breakGlass.redirect("qits-githost", javaGithost.url());
+      edge.answer(() -> new Answer(503, Map.of("Retry-After", "0"), "down"));
+      internal.answer(() -> new Answer(200, Map.of(), "update_order: stop-first\n"));
+      GitHostSpecSource source = GitHostSources.at(edge.url(), CLIENTS, breakGlass);
+
+      SpecSource.SpecRead read = source.read(REPOSITORY, SpecSource.tagRev(VERSION));
+
+      assertTrue(read.declared());
+      assertEquals(1, internal.requests().size(), "the Go githost answered");
+      assertEquals(List.of(), javaGithost.requests(), "the old Java githost was never asked");
+    }
   }
 
   @Test
@@ -124,7 +150,7 @@ class EdgeBreakGlassTest {
     assertTrue(read.declared());
     assertEquals(1, internal.requests().size());
     assertTrue(
-        warnings.stream().anyMatch(line -> line.contains("qits-githost")), warnings.toString());
+        warnings.stream().anyMatch(line -> line.contains(GitHostSpecSource.GIT_HOST_APPLICATION)), warnings.toString());
   }
 
   @Test
@@ -146,7 +172,7 @@ class EdgeBreakGlassTest {
   @Test
   void whenTheInternalAddressFailsTooTheReadStaysRetryable() throws IOException {
     edge.answer(() -> new Answer(503, Map.of("Retry-After", "0"), "down"));
-    breakGlass.redirect("qits-githost", refusedUrl());
+    breakGlass.redirect(GitHostSpecSource.GIT_HOST_APPLICATION, refusedUrl());
     GitHostSpecSource source = GitHostSources.at(edge.url(), CLIENTS, breakGlass);
 
     SpecException refused =
@@ -158,7 +184,7 @@ class EdgeBreakGlassTest {
   @Test
   void aCallAlreadyOnTheInternalAddressIsNotTriedTwice() {
     edge.answer(() -> new Answer(503, Map.of(), "down"));
-    breakGlass.redirect("qits-githost", edge.url());
+    breakGlass.redirect(GitHostSpecSource.GIT_HOST_APPLICATION, edge.url());
     GitHostSpecSource source = GitHostSources.at(edge.url(), CLIENTS, breakGlass);
 
     List<String> warnings = new ArrayList<>();

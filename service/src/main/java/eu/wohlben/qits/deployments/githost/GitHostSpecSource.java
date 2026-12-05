@@ -94,12 +94,17 @@ public class GitHostSpecSource implements SpecSource {
    */
   @Inject GitHostBearer bearer;
 
-  /** The application the git host deploys under — the break-glass's key for its internal address. */
-  static final String GIT_HOST_APPLICATION = "qits-githost";
+  /**
+   * The application the git host deploys under — the break-glass's key for its internal address.
+   * It is the Go githost, {@code qits-githost-goservice} (epic qits-3133): after the cutover
+   * (qits-3156) {@code http://<env>-qits-githost:8080} still reaches the old Java githost, which
+   * would answer with stale specs, and after a cold boot nothing answers there at all.
+   */
+  public static final String GIT_HOST_APPLICATION = "qits-githost-goservice";
 
   /**
    * The edge's break-glass (epic qits-428, E3): a read the edge still cannot serve after
-   * qits-http-core's retry window gets one more try on {@code http://<env>-qits-githost:8080}. The
+   * qits-http-core's retry window gets one more try on {@code http://<env>-qits-githost-goservice:8080}. The
    * spec read is what every redeploy of the edge itself starts with, so it is the first call that
    * must survive the edge being down. Null in a hand-built instance (the unit suites), which then
    * reads through the edge alone.
