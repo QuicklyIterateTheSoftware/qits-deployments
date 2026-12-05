@@ -721,10 +721,13 @@ public final class Contracts {
                       Trigger.event("SoftwareRelease"),
                       "toggle githost-go-api-reads is declared",
                       "getToggleBoolean")
-                  .header("Authorization", "{authorization}"),
+                  .header("Authorization", "{authorization}")
+                  .consumes("$"),
               (url, recorded) -> {
                 String bearer = recorded.params().get("authorization").substring("Bearer ".length());
-                // Status only: qits-pact-consumer cannot express the boolean body as a matcher yet.
+                // The pact binds the recorded bare `false` itself now (qits-3173): a `type`
+                // matcher at `$` with the JSON Content-Type, so the mock answers JSON `false` and
+                // GithostGoToggle reads that body text as "false", same as the recording.
                 // Off either way: the spec read stays on today's githost.
                 assertEquals(Optional.empty(), GithostGoToggles.at(url, bearer).goBase());
               }));
