@@ -107,12 +107,6 @@ public class GitHostSpecSource implements SpecSource {
   @Inject EdgeBreakGlass breakGlass;
 
   /**
-   * The {@code githost-go-api-reads} toggle (epic qits-3133, removed by qits-3168). Null in a
-   * hand-built instance, which then reads today's githost.
-   */
-  @Inject GithostGoToggle goToggle;
-
-  /**
    * One client for the life of the process, the sibling's arrangement (qits-ci's {@code
    * HttpGitConfigSource} holds one too). A {@code HttpClient} owns a selector thread and a
    * connection pool, so building one per green build spends both on a single request; built lazily
@@ -276,22 +270,7 @@ public class GitHostSpecSource implements SpecSource {
   }
 
   private String blobUrl(String addressSegment, String rev, String path) {
-    return blobUrl(gitHostUrl(), addressSegment, rev, path);
-  }
-
-  /**
-   * The git host this read goes to (epic qits-3133; TEMPORARY, removed by qits-3168): the Go
-   * githost while the toggle {@code githost-go-api-reads} is on, else {@link #gitHostUrl} exactly as
-   * before. Asked per read. The break-glass in {@link #get} still names {@link
-   * #GIT_HOST_APPLICATION}, today's githost: both hosts hold the same repositories while the sync
-   * runs, and with the edge down the toggle read fails too, so the read is on today's githost then
-   * anyway.
-   */
-  private String gitHostUrl() {
-    if (goToggle == null) {
-      return gitHostUrl;
-    }
-    return goToggle.goBase().orElse(gitHostUrl);
+    return blobUrl(gitHostUrl, addressSegment, rev, path);
   }
 
   /**
